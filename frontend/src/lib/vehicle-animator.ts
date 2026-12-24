@@ -21,22 +21,24 @@ export interface VehicleTarget {
   id: string;
   lng: number;
   lat: number;
-  bearing?: number;
+  /** Degrees clockwise from north; null or omitted when unknown. */
+  bearing?: number | null;
 }
 
 export interface AnimatedPosition {
   lng: number;
   lat: number;
-  bearing: number;
+  /** Null until the feed reports one or the vehicle has moved. */
+  bearing: number | null;
 }
 
 interface AnimState {
   startLng: number;
   startLat: number;
-  startBearing: number;
+  startBearing: number | null;
   targetLng: number;
   targetLat: number;
-  targetBearing: number;
+  targetBearing: number | null;
   startTime: number;
   duration: number;
   /** When the target was last changed — used to measure the feed's real cadence. */
@@ -106,7 +108,7 @@ class VehicleAnimator {
 
       if (!existing) {
         // New vehicle: appear in place, no animation.
-        const bearing = reportedBearing ?? 0;
+        const bearing = reportedBearing;
         this.anims.set(t.id, {
           startLng: t.lng,
           startLat: t.lat,
@@ -126,7 +128,8 @@ class VehicleAnimator {
       const moved = Math.abs(dLng) > EPSILON_DEG || Math.abs(dLat) > EPSILON_DEG;
       const bearingChanged =
         reportedBearing !== null &&
-        Math.abs(shortestBearingDelta(existing.targetBearing, reportedBearing)) > 0.5;
+        (existing.targetBearing === null ||
+          Math.abs(shortestBearingDelta(existing.targetBearing, reportedBearing)) > 0.5);
 
       if (!moved && !bearingChanged) continue;
 
@@ -158,7 +161,7 @@ class VehicleAnimator {
 
       // Prefer the reported bearing; fall back to the direction of travel.
       let targetBearing = reportedBearing;
-      if (targetBearing === null || targetBearing === 0) {
+      if (targetBearing === null) {
         targetBearing = moved
           ? headingFromMovement(current.lng, current.lat, t.lng, t.lat)
           : current.bearing;
@@ -191,10 +194,6 @@ class VehicleAnimator {
     return this.interpolate(anim, performance.now());
   }
 
-  hasVehicle(id: string): boolean {
-    return this.anims.has(id);
-  }
-
   /**
    * Called once per animation frame while any segment is in flight.
    * Consumers pull positions via getPosition inside the callback.
@@ -223,10 +222,16 @@ class VehicleAnimator {
     return {
       lng: anim.startLng + (anim.targetLng - anim.startLng) * progress,
       lat: anim.startLat + (anim.targetLat - anim.startLat) * progress,
-      bearing: normalizeBearing(
-        anim.startBearing +
-          shortestBearingDelta(anim.startBearing, anim.targetBearing) * progress
-      ),
+      // Turn within the first part of the segment: a vehicle rounds a corner
+      // and drives on, it doesn't pivot slowly for ten seconds.
+      bearing:
+        anim.startBearing === null || anim.targetBearing === null
+          ? anim.targetBearing
+          : normalizeBearing(
+              anim.startBearing +
+                shortestBearingDelta(anim.startBearing, anim.targetBearing) *
+                  Math.min(progress * 3, 1)
+            ),
     };
   }
 

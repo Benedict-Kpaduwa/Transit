@@ -1,4 +1,5 @@
 import type { LocationFeature } from "@/lib/mapbox/utils";
+import type { Place } from "@/types";
 import { iconMap } from "@/lib/mapbox/utils";
 import { cn } from "@/lib/utils";
 import {
@@ -16,70 +17,54 @@ import Popup from "@/components/map/map-popup";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
-type LocationPopupProps = {
+interface LocationPopupProps {
   location: LocationFeature;
-  onGetDirections?: (destination: {
-    name: string;
-    address: string;
-    coordinates: [number, number];
-  }) => void;
-  onClose?: () => void;
-};
+  onGetDirections: (place: Place) => void;
+  onClose: () => void;
+}
 
 export function LocationPopup({
   location,
   onGetDirections,
   onClose,
 }: LocationPopupProps) {
-  if (!location) return null;
-
-  const { properties, geometry } = location;
-
-  const name = properties?.name || "Unknown Location";
-  const address = properties?.full_address || properties?.address || "";
-  const categories = properties?.poi_category || [];
-  const brand = properties?.brand?.[0] || "";
-  const status = properties?.operational_status || "";
-  const maki = properties?.maki || "";
-
-  const lat = geometry?.coordinates?.[1] || properties?.coordinates?.latitude;
-  const lng = geometry?.coordinates?.[0] || properties?.coordinates?.longitude;
-
   const [copied, setCopied] = useState(false);
+  const { properties, geometry } = location;
+  const [lng, lat] = geometry.coordinates;
+  const { name, maki } = properties;
+  const address = properties.full_address || properties.address || "";
+  const categories = properties.poi_category ?? [];
+  const brand = properties.brand?.[0];
 
   const getIcon = () => {
-    const allKeys = [maki, ...(categories || [])];
-
-    for (const key of allKeys) {
-      const lower = key?.toLowerCase();
-      if (iconMap[lower]) return iconMap[lower];
+    for (const key of [maki, ...categories]) {
+      const icon = key && iconMap[key.toLowerCase()];
+      if (icon) return icon;
     }
 
     return <LocateIcon className="h-5 w-5" />;
   };
 
   const copyCoordinates = () => {
-    navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard?.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {} // not permitted; the coordinates are on screen
+    );
   };
 
   const openInGoogleMaps = () => {
     window.open(
       `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
-      "_blank"
+      "_blank",
+      "noopener"
     );
   };
 
   return (
-    <Popup
-      latitude={lat}
-      longitude={lng}
-      offset={20}
-      closeButton={false}
-      closeOnClick={false}
-      focusAfterOpen={false}
-    >
+    <Popup at={[lng, lat]} offset={28}>
       <div className="w-[min(320px,calc(100vw-3rem))] bg-white dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="relative bg-linear-to-r from-blue-500/10 to-indigo-500/10 dark:from-blue-600/20 dark:to-purple-600/20 p-4 border-b border-zinc-200 dark:border-zinc-700/50">
@@ -106,18 +91,6 @@ export function LocationPopup({
                 <p className="text-sm text-blue-600 dark:text-blue-400 font-medium mt-0.5">
                   {brand}
                 </p>
-              )}
-              {status && (
-                <Badge
-                  className={cn(
-                    "mt-1.5 text-[10px] font-medium px-2 py-0.5",
-                    status === "active"
-                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 dark:border-emerald-500/30"
-                      : "bg-zinc-200/80 dark:bg-zinc-700/50 text-zinc-600 dark:text-zinc-400 border-zinc-300/50 dark:border-zinc-600/50"
-                  )}
-                >
-                  {status === "active" ? "● Open Now" : status}
-                </Badge>
               )}
             </div>
           </div>
@@ -186,24 +159,16 @@ export function LocationPopup({
         </div>
 
         {/* Get Directions Button */}
-        {onGetDirections && (
-          <div className="p-4 pt-0">
-            <Button
-              onClick={() =>
-                onGetDirections({
-                  name,
-                  address,
-                  coordinates: [lng, lat],
-                })
-              }
-              className="w-full bg-linear-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-medium shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 transition-all duration-200"
-              size="lg"
-            >
-              <Navigation className="w-4 h-4 mr-2" />
-              Get Directions
-            </Button>
-          </div>
-        )}
+        <div className="p-4 pt-0">
+          <Button
+            onClick={() => onGetDirections({ name, coordinates: [lng, lat] })}
+            className="w-full bg-blue-600 font-medium text-white hover:bg-blue-500"
+            size="lg"
+          >
+            <Navigation className="mr-2 size-4" />
+            Get directions
+          </Button>
+        </div>
       </div>
     </Popup>
   );

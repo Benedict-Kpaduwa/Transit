@@ -1,38 +1,13 @@
 import * as React from "react";
-import { cva } from "class-variance-authority";
-import { PanelLeftIcon, ChevronDown, type LucideIcon } from "lucide-react";
+import { PanelLeftIcon } from "lucide-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
+import { SidebarContext, useSidebar } from "@/context/sidebar-context";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "./tooltip";
+import { TooltipProvider } from "./tooltip";
 
 const SIDEBAR_WIDTH_ICON = "4.5rem";
-
-type SidebarContextProps = {
-  state: "expanded" | "collapsed";
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  isMobile: boolean;
-  toggleSidebar: () => void;
-  openMobile: boolean;
-  setOpenMobile: (open: boolean) => void;
-};
-
-const SidebarContext = React.createContext<SidebarContextProps | null>(null);
-
-export function useSidebar() {
-  const context = React.useContext(SidebarContext);
-  if (!context) {
-    throw new Error("useSidebar must be used within a SidebarProvider.");
-  }
-  return context;
-}
 
 export function SidebarProvider({
   defaultOpen = true,
@@ -159,161 +134,6 @@ export function SidebarContent({
     >
       {children}
     </div>
-  );
-}
-
-export function SidebarFooter({
-  children,
-  className,
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      className={cn(
-        "mt-auto border-t border-slate-100 p-4 dark:border-slate-800",
-        className
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
-// --- Groups & Labels ---
-export function SidebarGroup({
-  label,
-  children,
-  className,
-}: {
-  label?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const { state } = useSidebar();
-  return (
-    <div className={cn("space-y-1", className)}>
-      {label && state === "expanded" && (
-        <h4 className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">
-          {label}
-        </h4>
-      )}
-      <ul className="space-y-1">{children}</ul>
-    </div>
-  );
-}
-
-// --- Interactive Items ---
-const sidebarButtonVariants = cva(
-  "group/btn flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
-  {
-    variants: {
-      active: {
-        true: "bg-indigo-600 text-white shadow-md shadow-indigo-200 dark:shadow-none",
-        false:
-          "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800",
-      },
-    },
-    defaultVariants: { active: false },
-  }
-);
-
-export function SidebarItem({
-  icon: Icon,
-  label,
-  active,
-  onClick,
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  active?: boolean;
-  onClick?: () => void;
-  children?: React.ReactNode;
-}) {
-  const { state } = useSidebar();
-  const [isOpen, setIsOpen] = React.useState(false);
-  const hasChildren = !!children;
-
-  const handleToggle = (e: React.MouseEvent) => {
-    if (hasChildren) {
-      e.preventDefault();
-      setIsOpen(!isOpen);
-    } else if (onClick) {
-      onClick();
-    }
-  };
-
-  const buttonContent = (
-    <button
-      onClick={handleToggle}
-      className={cn(
-        sidebarButtonVariants({ active: active && !hasChildren }),
-        hasChildren && isOpen && "text-slate-900 dark:text-white"
-      )}
-    >
-      <Icon
-        className={cn(
-          "size-5 shrink-0 transition-transform group-hover/btn:scale-110"
-        )}
-      />
-      {state === "expanded" && (
-        <>
-          <span className="flex-1 text-left truncate">{label}</span>
-          {hasChildren && (
-            <ChevronDown
-              className={cn(
-                "size-4 opacity-50 transition-transform duration-200",
-                isOpen && "rotate-180 opacity-100"
-              )}
-            />
-          )}
-        </>
-      )}
-    </button>
-  );
-
-  return (
-    <li>
-      {state === "collapsed" ? (
-        <Tooltip>
-          <TooltipTrigger asChild>{buttonContent}</TooltipTrigger>
-          <TooltipContent side="right" className="font-medium">
-            {label}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        buttonContent
-      )}
-
-      {hasChildren && state === "expanded" && isOpen && (
-        <ul className="mt-1 ml-5 border-l-2 border-slate-100 pl-2 space-y-1 dark:border-slate-800 animate-in fade-in slide-in-from-top-1">
-          {children}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-export function SidebarSubItem({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "flex w-full items-center px-4 py-2 text-sm transition-all rounded-lg",
-        active
-          ? "text-indigo-600 font-semibold bg-indigo-50/50 dark:bg-indigo-900/20"
-          : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50"
-      )}
-    >
-      {label}
-    </button>
   );
 }
 

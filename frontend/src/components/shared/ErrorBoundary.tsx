@@ -1,4 +1,4 @@
-import React, { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
   children?: ReactNode;
@@ -33,7 +33,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      return this.props.fallback || (
+      if (this.props.fallback !== undefined) return this.props.fallback;
+      return (
         <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-xs">
           <p className="font-bold mb-1">Component Error</p>
           <button 

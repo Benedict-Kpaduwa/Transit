@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { Loader, MapPin, X } from "lucide-react";
 import {
   Command,
@@ -9,133 +9,79 @@ import {
   CommandItem,
 } from "@/components/ui/command";
 import { useDebounce } from "@/hooks/useDebounce";
-import { useMap } from "@/context/map-context";
 import { cn } from "@/lib/utils";
-import { iconMap } from "@/lib/mapbox/utils";
-import type { LocationFeature, LocationSuggestion } from "@/lib/mapbox/utils";
+import { retrieveLocation } from "@/lib/mapbox/api";
+import { iconMap, type LocationSuggestion } from "@/lib/mapbox/utils";
 import { MAP_CONSTANTS } from "@/lib/mapbox/constants";
-import { LocationMarker } from "../location-marker";
-import { LocationPopup } from "../location-popup";
-import { useLocationSearch, useRetrieveLocationMutation } from "@/hooks/useMapboxSearch";
+import { useLocationSearch } from "@/hooks/useMapboxSearch";
 import { useMapStore } from "@/stores/useMapStore";
 
 interface MapSearchProps {
-  onGetDirections?: (destination: {
-    name: string;
-    address: string;
-    coordinates: [number, number];
-  }) => void;
   onClear?: () => void;
-  onSelect?: (location: LocationFeature) => void;
+  onSelect?: () => void;
   className?: string;
 }
 
-export default function MapSearch({ onGetDirections, onClear, onSelect, className }: MapSearchProps) {
-  const { map: contextMap } = useMap();
-  const { 
-    mapInstance: storeMap, 
-    selectedLocations, 
-    setSelectedLocations,
-    searchResult,
-    setSearchResult 
-  } = useMapStore();
-  
-  const map = contextMap || storeMap;
-  
+/** Search for any place in the city; the map shows the result. */
+export default function MapSearch({ onClear, onSelect, className }: MapSearchProps) {
+  const { mapInstance: map, setSearchResult } = useMapStore();
   const [query, setQuery] = useState("");
-  const [displayValue, setDisplayValue] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [isRetrieving, setIsRetrieving] = useState(false);
+  const [retrieveError, setRetrieveError] = useState<string | null>(null);
 
   const debouncedQuery = useDebounce(query, MAP_CONSTANTS.SEARCH.DEBOUNCE_MS);
+  const search = useLocationSearch(debouncedQuery, isOpen);
+  const results = search.data ?? [];
+  const isSearching = search.isFetching || (isOpen && query !== debouncedQuery);
+  const error = retrieveError ?? search.error?.message;
 
-  // Use TanStack Query for location search
-  const { 
-    data: results = [], 
-    isLoading: isSearching, 
-    error 
-  } = useLocationSearch(debouncedQuery, {
-    enabled: isOpen && debouncedQuery.trim().length >= 2,
-  });
-
-  // Use mutation for retrieving location details
-  const retrieveLocationMutation = useRetrieveLocationMutation();
-
-  // Handle input change
-  const handleInputChange = useCallback((value: string) => {
+  const handleInputChange = (value: string) => {
     setQuery(value);
-    setDisplayValue(value);
-    if (value.trim()) {
-      setIsOpen(true);
+    setRetrieveError(null);
+    setIsOpen(!!value.trim());
+  };
+
+  const handleSelect = async (suggestion: LocationSuggestion) => {
+    setIsRetrieving(true);
+    try {
+      const [feature] = await retrieveLocation(suggestion.mapbox_id);
+      if (!feature) throw new Error("That place has no location on the map");
+      setQuery(suggestion.name);
+      setSearchResult(feature);
+      setIsOpen(false);
+      onSelect?.();
+      map?.flyTo({
+        center: feature.geometry.coordinates,
+        zoom: MAP_CONSTANTS.FLY_TO.ZOOM,
+        speed: MAP_CONSTANTS.FLY_TO.SPEED,
+        curve: MAP_CONSTANTS.FLY_TO.CURVE,
+        essential: true,
+      });
+    } catch (err) {
+      setRetrieveError(err instanceof Error ? err.message : "Couldn't open that place");
+    } finally {
+      setIsRetrieving(false);
     }
-  }, []);
+  };
 
-  // Handle location selection
-  const handleSelect = useCallback(
-    async (suggestion: LocationSuggestion) => {
-      if (!map) return;
-
-      setIsRetrieving(true);
-
-      try {
-        const features = await retrieveLocationMutation.mutateAsync(suggestion.mapbox_id);
-
-        if (features.length === 0) {
-          console.error("No location details found");
-          return;
-        }
-
-        const [feature] = features;
-        const coordinates = feature.geometry.coordinates;
-
-        map.flyTo({
-          center: coordinates,
-          zoom: MAP_CONSTANTS.FLY_TO.ZOOM,
-          speed: MAP_CONSTANTS.FLY_TO.SPEED,
-          curve: MAP_CONSTANTS.FLY_TO.CURVE,
-          duration: MAP_CONSTANTS.FLY_TO.DURATION,
-          essential: true,
-        });
-
-        setDisplayValue(suggestion.name);
-        setSelectedLocations(features);
-        setSearchResult(feature);
-        setIsOpen(false);
-        
-        // Trigger onSelect callback if provided
-        if (onSelect) {
-          onSelect(feature);
-        }
-      } catch (err) {
-        console.error("Retrieve error:", err);
-      } finally {
-        setIsRetrieving(false);
-      }
-    },
-    [map, retrieveLocationMutation]
-  );
-
-  // Clear search
-  const clearSearch = useCallback(() => {
+  const clearSearch = () => {
     setQuery("");
-    setDisplayValue("");
     setIsOpen(false);
+    setRetrieveError(null);
     setSearchResult(null);
-    setSelectedLocations([]);
-    
-    // Call onClear callback to reset map
     onClear?.();
-  }, [onClear, setSearchResult, setSelectedLocations]);
+  };
 
   const hasResults = results.length > 0;
   const showEmptyState =
-    isOpen && !isSearching && query.trim() && !hasResults && !error;
+    isOpen && !isSearching && query.trim().length >= 2 && !hasResults && !error;
   const isLoading = isSearching || isRetrieving;
 
   return (
-    <>
-      <section className={cn("z-10", className || "absolute top-4 left-1/2 -translate-x-1/2 w-[min(90vw,440px)] rounded-lg shadow-lg")}>
-        <Command className="rounded-lg">
+      <section className={cn("z-10", className)}>
+        {/* Mapbox has already matched these; filtering again hides good ones. */}
+        <Command shouldFilter={false} className="rounded-lg">
           <div
             className={cn(
               "w-full flex items-center justify-between px-3 gap-1",
@@ -143,12 +89,12 @@ export default function MapSearch({ onGetDirections, onClear, onSelect, classNam
             )}
           >
             <CommandInput
-              placeholder="Search locations..."
-              value={displayValue}
+              placeholder="Search places in Calgary"
+              value={query}
               onValueChange={handleInputChange}
               className="flex-1"
             />
-            {displayValue && !isLoading && (
+            {query && !isLoading && (
               <button
                 type="button"
                 onClick={clearSearch}
@@ -172,9 +118,9 @@ export default function MapSearch({ onGetDirections, onClear, onSelect, classNam
                 <CommandEmpty className="py-6 text-center">
                   <div className="flex flex-col items-center justify-center space-y-1">
                     <p className="text-sm font-medium text-destructive">
-                      Error occurred
+                      Search failed
                     </p>
-                    <p className="text-xs text-muted-foreground">{error.message}</p>
+                    <p className="text-xs text-muted-foreground">{error}</p>
                   </div>
                 </CommandEmpty>
               ) : showEmptyState ? (
@@ -192,7 +138,7 @@ export default function MapSearch({ onGetDirections, onClear, onSelect, classNam
                     <CommandItem
                       key={location.mapbox_id}
                       onSelect={() => handleSelect(location)}
-                      value={`${location.name} ${location.place_formatted} ${location.mapbox_id}`}
+                      value={location.mapbox_id}
                       className="flex items-center py-3 px-2 cursor-pointer hover:bg-accent rounded-md"
                     >
                       <div className="flex items-center space-x-2">
@@ -220,6 +166,5 @@ export default function MapSearch({ onGetDirections, onClear, onSelect, classNam
           )}
         </Command>
       </section>
-    </>
   );
 }

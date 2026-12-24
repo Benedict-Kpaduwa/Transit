@@ -1,3 +1,6 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
 @font-face {
   font-family: "Tabular";
   src:
@@ -19,9 +22,6 @@
   font-display: swap;
   font-style: italic;
 }
-
-@import "tailwindcss";
-@import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -267,65 +267,149 @@ body,
   padding-bottom: calc(env(safe-area-inset-bottom) + 2.5rem);
 }
 
-.train-marker {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* No CSS tween here — vehicle-animator.ts is the single smoothing layer
-     (one rAF loop). A transform transition on top of it double-animates
-     and adds visible lag. */
-}
+/* ---- Map markers -----------------------------------------------------
+   Mapbox moves a marker by writing `transform` on its root element, so the
+   roots here never get a transform or transition of their own (it would lag
+   behind the map). Everything visual sits on the children. */
 
-.train-core {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  border: 2px solid white;
-  z-index: 2;
+.vehicle-marker {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
 }
-
-.red-train .train-core {
-  background: #ef4444;
-  box-shadow: 0 0 15px #ef4444;
-}
-.blue-train .train-core {
-  background: #3b82f6;
-  box-shadow: 0 0 15px #3b82f6;
-}
-
-.train-ping {
+.vehicle-marker > * {
   position: absolute;
+}
+.vehicle-marker__heading {
+  inset: 0;
+}
+/* A small arrow riding the edge of the badge, pointing the way it travels. */
+.vehicle-marker__heading::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  translate: -50% 0;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 9px solid var(--vehicle-color);
+  filter: drop-shadow(0 0 1px #fff);
+}
+.vehicle-marker__dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--vehicle-color);
+  color: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+}
+.vehicle-marker__dot svg {
+  width: 15px;
+  height: 15px;
+}
+.vehicle-marker__label {
+  top: 36px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--vehicle-color);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.vehicle-marker.is-tracked .vehicle-marker__dot {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--vehicle-color) 40%, transparent);
+}
+
+/* Close up the 3D model is the marker: keep the label, floated above it. */
+.vehicles-3d.has-train-model .is-train,
+.vehicles-3d.has-bus-model .is-bus {
+  .vehicle-marker__dot,
+  .vehicle-marker__heading {
+    visibility: hidden;
+  }
+  .vehicle-marker__label {
+    top: -26px;
+    font-size: 11px;
+    line-height: 17px;
+  }
+}
+
+.station-marker {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+}
+.station-marker span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  transition: scale 150ms ease;
+}
+.station-marker:hover span,
+.station-marker:focus-visible span {
+  scale: 1.5;
+}
+.station-marker .is-red {
+  background: #dc143c;
+}
+.station-marker .is-blue {
+  background: #0088ff;
+}
+.station-marker .is-shared {
+  background: linear-gradient(90deg, #dc143c 50%, #0088ff 50%);
+}
+
+.user-marker,
+.user-marker span {
+  display: block;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.5);
-  animation: train-pulse 2s infinite;
 }
-
-@keyframes train-pulse {
-  0% {
-    transform: scale(0.5);
-    opacity: 1;
+.user-marker span {
+  position: absolute;
+  background: #3b82f6;
+}
+.user-marker span:first-child {
+  animation: user-pulse 2s ease-out infinite;
+}
+.user-marker span:last-child {
+  border: 3px solid #fff;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
+}
+@keyframes user-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
   }
-  100% {
-    transform: scale(2);
+  to {
+    transform: scale(2.6);
     opacity: 0;
   }
 }
 
-.station-dot {
-  width: 8px;
-  height: 8px;
+.trip-start {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: white;
-  cursor: pointer;
-  border: 2px solid #000;
+  border: 4px solid #10b981;
+  background: #fff;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.5);
 }
-.station-dot:hover {
-  transform: scale(1.5);
-  transition: 0.2s;
+.trip-finish {
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.4));
 }
 
 /* Custom scrollbar for sidebar */
@@ -353,28 +437,11 @@ body,
   background: rgba(255, 255, 255, 0.28);
 }
 
-/* User location marker */
-.user-location-marker {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-}
-
-.user-location-marker .size-10 {
-  width: 40px;
-  height: 40px;
-}
-
-.user-location-marker .size-6 {
-  width: 24px;
-  height: 24px;
-}
-
-.user-location-marker .size-4 {
-  width: 16px;
-  height: 16px;
+/* Mapbox sets its own font and text size on everything inside the map. */
+.mapboxgl-popup,
+.mapboxgl-marker {
+  font: inherit;
+  font-family: var(--font-sans);
 }
 
 /* Custom Mapbox Popup Styles */
@@ -395,17 +462,6 @@ body,
 
 .mapboxgl-popup-close-button {
   display: none !important;
-}
-
-/* Bus Stop Popup Specific Styles */
-.bus-stop-popup .mapboxgl-popup-content {
-  background: transparent !important;
-  border-radius: 16px !important;
-  overflow: visible !important;
-}
-
-.bus-stop-popup {
-  filter: drop-shadow(0 25px 25px rgba(0, 0, 0, 0.3));
 }
 
 /* View Transition Wave Effect */
@@ -486,7 +542,7 @@ body,
   /* Decorative infinite loops: stop them outright rather than freeze
      them mid-frame. */
   .animate-location-bounce,
-  .train-ping,
+  .user-marker span:first-child,
   .animate-spin-slow,
   .animate-pulse,
   .animate-ping {
