@@ -56,8 +56,6 @@ cd backend && python -m pytest
 cd frontend && pnpm lint && pnpm build
 ```
 
-CI runs the same checks on every pull request.
-
 ## How it fits together
 
 ```
