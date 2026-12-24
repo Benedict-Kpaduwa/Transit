@@ -13,7 +13,8 @@ import numpy as np
 
 from services.arrivals_service import station_platforms
 from services.ctrain_interpolation import place_train
-from services.gtfs_static import CALGARY_TZ, GtfsStore, Trip, get_store, service_window
+from services.city import LOCAL_TZ
+from services.gtfs_static import GtfsStore, Trip, get_store, service_window
 from services.realtime import TripUpdate, get_trip_updates, get_vehicle_positions, resolve
 
 
@@ -109,7 +110,7 @@ def timetable(store: GtfsStore, stop_ids: List[str], now: float, days: int = 2) 
     Compact on purpose, because phones keep these: departures are
     [epoch, index into `services`] pairs.
     """
-    today = datetime.fromtimestamp(now, CALGARY_TZ).date()
+    today = datetime.fromtimestamp(now, LOCAL_TZ).date()
     services: List[dict] = []
     index: dict = {}
     found = set()

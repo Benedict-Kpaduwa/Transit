@@ -18,13 +18,26 @@ struct APIClient {
     static let shared = APIClient()
 
     /// Set per build configuration in project.yml (API_BASE_URL) and read from Info.plist.
-    let baseURL: String = {
+    private let server: String = {
         let raw = (Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String) ?? "http://localhost:8000"
         return raw.hasSuffix("/") ? String(raw.dropLast()) : raw
     }()
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        guard var comps = URLComponents(string: baseURL + path) else { throw APIError.badURL }
+    /// Deployed, the cities share an address; backend/dev.py gives each its own port.
+    private var isDeployed: Bool { server.hasSuffix("/api") }
+
+    /// The current city's part of the server.
+    private var baseURL: String {
+        if City.current == City.first { return server }
+        if isDeployed { return "\(server)/\(City.current.id)" }
+        guard var comps = URLComponents(string: server), let port = comps.port,
+              let index = City.all.firstIndex(of: City.current) else { return server }
+        comps.port = port + index
+        return comps.string ?? server
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], from base: String? = nil) async throws -> T {
+        guard var comps = URLComponents(string: (base ?? baseURL) + path) else { throw APIError.badURL }
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw APIError.badURL }
 
@@ -37,6 +50,16 @@ struct APIClient {
 
     private func item(_ name: String, _ value: some CustomStringConvertible) -> URLQueryItem {
         URLQueryItem(name: name, value: value.description)
+    }
+
+    /// The cities this server runs.
+    func cities() async throws -> [String] {
+        isDeployed ? try await get("/cities", from: server) : City.all.map(\.id)
+    }
+
+    func liveSources() async throws -> LiveSources {
+        let r: HealthResponse = try await get("/health")
+        return r.live
     }
 
     // MARK: Static map data

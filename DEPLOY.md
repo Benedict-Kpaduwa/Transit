@@ -3,7 +3,7 @@
 ## Architecture
 
 ```
-Internet ─▶ Caddy (80/443, auto-HTTPS) ─▶ app container (Nginx :8080 + FastAPI :8000)
+Internet ─▶ Caddy (80/443, auto-HTTPS) ─▶ app container (Nginx :8080 + FastAPI :8000, one per city)
 ```
 
 - One EC2 instance (Amazon Linux 2023) runs `docker compose` with two containers: **Caddy** (TLS) and the **app** image (Nginx + FastAPI under supervisord, see `Dockerfile`).
@@ -31,6 +31,29 @@ aws ssm put-parameter --region REGION --type String --name /calgary-transit/DOMA
 
 **No domain yet?** Use `:80` as the `DOMAIN` value. Caddy then serves plain HTTP on the Elastic IP (`http://ELASTIC_IP`). The iOS app requires HTTPS, so it can't use this until you add a domain: change the parameter to your domain, point its `A` record at the Elastic IP, and redeploy.
 
+### Cities
+
+Only Calgary runs unless `CITIES` says otherwise:
+
+```bash
+aws ssm put-parameter --region REGION --type String --name /calgary-transit/CITIES --value "calgary edmonton toronto"   # or "all"
+```
+
+Then redeploy. The web and iOS apps offer just the cities that are running. Memory in use once loaded, measured in the production image:
+
+| City | Memory |
+|---|---|
+| Calgary | 240 MB |
+| Edmonton | 250 MB |
+| Vancouver | 300 MB |
+| Ottawa | 330 MB |
+| Montréal | 440 MB |
+| Toronto | 590 MB |
+
+All six together take about 1.9 GB, and a little more while a schedule is replaced, so they need a `t3.medium` (4 GB). A `t3.small` (2 GB) has room for Calgary and two or three of the smaller ones.
+
+Live data for Vancouver, Montréal and Ottawa needs free keys, stored the same way as the secrets above: `TRANSLINK_API_KEY`, `STM_API_KEY` and `OCTRANSPO_API_KEY`. Without them those cities run on their timetables.
+
 ### 3. Instance role
 
 Create an IAM role for EC2 with:
@@ -40,7 +63,7 @@ Create an IAM role for EC2 with:
 
 ### 4. Launch the instance
 
-- AMI: Amazon Linux 2023, type `t3.small` (2 GB; the GTFS indexes need memory — `t3.micro` is likely too small)
+- AMI: Amazon Linux 2023, type `t3.small` (2 GB) for Calgary alone, `t3.medium` (4 GB) for every city
 - Instance profile: the role above
 - Security group: inbound 80 and 443 from anywhere. **No port 22 needed.**
 - User data: contents of `deploy/bootstrap.sh`
@@ -81,7 +104,8 @@ The first deploy also installs the compose file and Caddyfile on the instance.
 
 ```bash
 docker build --build-arg VITE_MAPBOX_ACCESS_TOKEN=your_token -t calgary-transit .
-docker run -p 8080:8080 --env-file backend/.env calgary-transit
+docker run -p 8080:8080 --env-file backend/.env -e CITIES="calgary ottawa" calgary-transit
+bash deploy/smoke-test.sh calgary-transit "calgary ottawa"   # checks an image
 # Visit http://localhost:8080
 ```
 

@@ -15,6 +15,9 @@ targets:
     platform: iOS
     sources:
       - CalgaryTransit
+      # Shared with the backend and the web app.
+      - path: ../cities.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.benedictkpaduwa.calgarytransit
@@ -26,6 +29,7 @@ targets:
         Debug:
           # Simulator can reach the Mac's backend on localhost. For a physical
           # device use your Mac's LAN IP, e.g. http://192.168.1.20:8000
+          # The other cities are on the ports after it (backend/dev.py).
           API_BASE_URL: http://192.168.1.128:8000
         Release:
           # Same host the web app is served from; nginx proxies /api -> FastAPI.
@@ -33,7 +37,7 @@ targets:
     info:
       path: CalgaryTransit/Info.plist
       properties:
-        CFBundleDisplayName: Calgary Transit
+        CFBundleDisplayName: Transit Live
         API_BASE_URL: $(API_BASE_URL)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -41,7 +45,7 @@ targets:
         # location: guidance during a trip. fetch: disruptions on watched routes.
         UIBackgroundModes: [location, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.benedictkpaduwa.calgarytransit.alerts]
-        NSLocationWhenInUseUsageDescription: Calgary Transit uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.
+        NSLocationWhenInUseUsageDescription: Transit Live uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
   CalgaryTransitTests:

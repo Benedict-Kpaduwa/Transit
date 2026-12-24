@@ -45,6 +45,9 @@ export const useShapes = (ids: string[]) =>
     combine: collectShapes,
   });
 
+export const useLiveSources = () =>
+  useQuery({ queryKey: ["live-sources"], queryFn: api.getLiveSources, staleTime: HOUR });
+
 export const useAlerts = () =>
   useQuery({
     queryKey: ["alerts"],

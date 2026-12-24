@@ -73,7 +73,7 @@ enum Guidance {
     }
 
     static func vehicleName(_ ride: TripSegment) -> String {
-        if ride.isCTrain { return "\(ride.line ?? "CTrain") train" }
+        if ride.isCTrain { return "\(ride.line ?? City.current.rail) train" }
         if let line = ride.line { return "\(line) bus" }
         return "Route \(ride.routeShortName ?? "?") bus"
     }
@@ -364,7 +364,7 @@ enum Guidance {
 
     // MARK: Words
 
-    private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    private static func clock(_ date: Date) -> String { date.cityTime }
     private static func length(_ seconds: TimeInterval) -> String {
         Arrival.format(minutes: max(1, Int(seconds / 60)))
     }

@@ -30,7 +30,9 @@ enum WebLink {
     }
 
     private static func link(_ parts: [(String, String)]) -> URL? {
-        let hash = parts
+        // Left out for the original city, as in links from before there were others.
+        let city = City.current == City.first ? [] : [("city", City.current.id)]
+        let hash = (parts + city)
             .map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }
             .joined(separator: "&")
         return URL(string: "\(base)/#\(hash)")

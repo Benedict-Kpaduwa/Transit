@@ -1,6 +1,8 @@
 import asyncio
+import json
 import re
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -8,7 +10,9 @@ from google.transit import gtfs_realtime_pb2 as pb
 import main
 from conftest import FILES
 from services import (
+    city,
     client_errors,
+    ctrain_interpolation,
     gtfs_static,
     live_trip,
     network,
@@ -45,6 +49,74 @@ def test_names_are_tidied(store):
     assert network.station_name("SB Victoria Park / Stampede CTrain Stn") == (
         "Victoria Park / Stampede Station"
     )
+
+
+@pytest.mark.parametrize("raw, route, tidy", [
+    ("008 Abbottsfield", "008", "Abbottsfield"),
+    ("Granville/To Marpole Loop", "10", "Marpole Loop"),
+    ("Airport ~ Aéroport", "4", "Airport"),
+    ("Station Montmorency -Zone B", "2", "Station Montmorency"),
+    ("South - 345 Kipling Towards Long Branch", "345", "Long Branch"),
+    ("PLACE D'ORLÉANS VIA 14TH AVE", "", "Place D'Orléans via 14th Ave"),
+])
+def test_other_cities_headsigns(raw, route, tidy):
+    assert gtfs_static.tidy_headsign(raw, route) == tidy
+
+
+@pytest.mark.parametrize("platform, station", [
+    ("Waterfront Station @ Platform 2", "Waterfront Station"),
+    ("Waterfront Station Unload Only", "Waterfront Station"),
+    ("Union Station - Northbound Platform Towards Finch", "Union Station"),
+    ("Tunney's Pasture O-Train East / Est", "Tunney's Pasture Station"),
+    ("Station Longueuil -Zone B", "Station Longueuil"),
+])
+def test_other_cities_stations(platform, station):
+    assert network.station_name(platform) == station
+
+
+def test_every_city_is_described():
+    cities = json.loads(city.CITIES_FILE.read_text("utf-8"))
+    assert [c["id"] for c in cities][0] == "calgary"  # port 8000, and plain /api/
+    for entry in cities:
+        c = city.load(entry["id"])
+        assert c.contains(c.center[1], c.center[0]) and ZoneInfo(c.timezone)
+        assert len({x.name for x in c.lines}) == len(c.lines)
+
+
+def test_line_with_a_branch_and_a_garage(tmp_path):
+    """Both arms of a fork are on the map; the track where trains park isn't."""
+    extra = {
+        "stops.txt": "D,D,Delta Station,51.03,-114.03\nG,G,Garage,50.99,-114.00\n",
+        "trips.txt": "201-1,WK,F1,DELTA STN,0,S3\n",
+        "shapes.txt": "S3,51.00,-114.00,1,0\nS3,51.02,-114.00,2,0\nS3,51.03,-114.03,3,0\n",
+        "stop_times.txt": "F1,12:00:00,12:00:00,A,1,0,0,0\nF1,12:10:00,12:10:00,B,2,0,0,0\n"
+        "F1,12:20:00,12:20:00,D,3,0,0,0\nF1,12:25:00,12:25:00,G,4,0,1,1\n",
+    }
+    for name, text in FILES.items():
+        if name == "stop_times.txt":
+            head, *rows = text.strip().split("\n")
+            text = "\n".join([head + ",pickup_type,drop_off_type", *(r + ",0,0" for r in rows)]) + "\n"
+        (tmp_path / name).write_text(text + extra.get(name, ""))
+    forked = gtfs_static.load_store(tmp_path)
+    names = [f["properties"]["name"] for f in network.stations_by_line(forked, "RED")["features"]]
+    assert names == ["Alpha Station", "Beta Station", "Gamma Station", "Delta Station"]
+    assert len(network.tracks(forked, "RED")["features"]) == 2
+
+
+def test_trains_without_predictions_follow_the_timetable(store, noon, monkeypatch):
+    """Calgary's feed sometimes drops every train; an empty map would be worse."""
+    found = {}
+
+    async def feed():
+        return found
+
+    monkeypatch.setattr(ctrain_interpolation, "get_trip_updates", feed)
+    monkeypatch.setattr(ctrain_interpolation, "get_store", lambda: store)
+    monkeypatch.setattr(ctrain_interpolation.time, "time", lambda: noon + 300)
+    trains = lambda: asyncio.run(ctrain_interpolation.get_interpolated_ctrain_positions())  # noqa: E731
+    assert [(t["trip_id"], t["realtime"]) for t in trains()] == [("T1", False)]
+    found["T1"] = update("T1", [("B", noon + 660), ("C", noon + 1260)], noon + 300)
+    assert [(t["trip_id"], t["realtime"], t["delay_seconds"]) for t in trains()] == [("T1", True, 60)]
 
 
 def test_numeric_ids_stay_text(tmp_path):
@@ -114,7 +186,7 @@ def test_train_sits_between_its_stops(store, noon):
     train = place_train(store, u, noon + 312)
     assert 51.009 < train["position"]["latitude"] < 51.011
     assert train["position"]["bearing"] == pytest.approx(0)
-    assert train["next_stop"] == "SB Beta CTrain Station"
+    assert train["next_stop"] == "Beta Station"
     assert place_train(store, u, noon - 600) is None  # not started
     assert place_train(store, u, noon + 1300) is None  # finished
 

@@ -2,9 +2,19 @@ import { Crosshair, Loader2, WifiOff, X } from "lucide-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { MapVehicle } from "@/components/map/vehicle-layer";
 import type { Vehicle } from "@/services/api";
+import { useLiveSources } from "@/hooks/queries";
+import { CITY } from "@/lib/city";
 import { formatDelay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMapStore, type TrackedVehicle } from "@/stores/useMapStore";
+
+/** "3 Red, 4 Blue", or a total where there are more lines than fit. */
+function countTrains(trains: Vehicle[]): string {
+  if (CITY.lines.length > 2) return `${trains.length} ${trains.length === 1 ? "train" : "trains"}`;
+  return CITY.lines
+    .map(({ name }) => `${trains.filter((t) => t.line === name).length} ${name}`)
+    .join(", ");
+}
 
 /** The pill at the top of the map saying what live data is showing. */
 export function LiveStatus({
@@ -14,26 +24,31 @@ export function LiveStatus({
   trains: UseQueryResult<Vehicle[]>;
   buses: UseQueryResult<Vehicle[]>;
 }) {
-  const { showLiveTrains, showLiveBuses, plannerOpen } = useMapStore();
+  const { showLiveTrains, showLiveBuses } = useMapStore();
+  const { data: sources } = useLiveSources();
   const active = [showLiveTrains && trains, showLiveBuses && buses].filter((q) => !!q);
   if (!active.length) return null;
 
   const loading = active.some((q) => q.isLoading);
+  // Not the same as there being none about just now.
+  const noBuses = showLiveBuses && sources?.buses === false;
   const failed = active.some((q) => q.isError);
+  const liveTrains = showLiveTrains && trains.data?.some((t) => t.realtime !== false);
+  const liveBuses = showLiveBuses && !!buses.data?.length;
+  const live = liveTrains || liveBuses;
   const parts = [
     showLiveTrains &&
       trains.data &&
-      `${trains.data.filter((t) => t.line === "Red").length} Red, ${
-        trains.data.filter((t) => t.line === "Blue").length
-      } Blue`,
-    showLiveBuses && buses.data && `${buses.data.length} ${buses.data.length === 1 ? "bus" : "buses"}`,
+      countTrains(trains.data) + (liveBuses && !liveTrains ? " (timetable)" : ""),
+    showLiveBuses &&
+      buses.data &&
+      (noBuses ? "" : `${buses.data.length} ${buses.data.length === 1 ? "bus" : "buses"}`),
   ].filter(Boolean);
 
   return (
     <div
       className={cn(
-        "pointer-events-none absolute left-1/2 top-24 z-10 -translate-x-1/2 md:top-4",
-        plannerOpen && "md:hidden" // the open planner needs the room
+        "pointer-events-none absolute left-1/2 top-24 z-[5] -translate-x-1/2 md:left-4 md:top-40 md:translate-x-0 xl:left-6",
       )}
     >
       <div
@@ -61,7 +76,9 @@ export function LiveStatus({
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-green-400 opacity-75" />
               <span className="relative inline-flex size-2 rounded-full bg-green-500" />
             </span>
-            Live: {parts.join(" and ")}
+            {parts.length > 0 && `${live ? "Live" : "Timetable"}: ${parts.join(" and ")}`}
+            {parts.length > 0 && noBuses && " · "}
+            {noBuses && "No live buses here yet"}
           </>
         )}
       </div>

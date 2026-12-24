@@ -6,6 +6,7 @@ import {
   type Progress,
   type Situation,
 } from "../src/lib/guidance";
+import { cityOfLink, fromCityTime, toCityTime } from "../src/lib/city";
 import { readHash, writeHash } from "../src/lib/share-link";
 import { sunPosition } from "../src/lib/sun";
 import { TrackPath } from "../src/lib/track-path";
@@ -132,4 +133,20 @@ test("a track is followed round its corner and past its ends", () => {
   expect(path.heading(500)).toBeCloseTo(0, 0);
   expect(path.heading(1500)).toBeCloseTo(90, 0);
   expect(path.at(-111.3).lat).toBeCloseTo(50.999, 4);
+});
+
+test("times are the city's, wherever the device is", () => {
+  // Calgary: UTC-7 in winter, UTC-6 in summer. The tests themselves run in any zone.
+  expect(toCityTime(new Date("2026-01-15T19:30:00Z"))).toBe("2026-01-15T12:30");
+  for (const text of ["2026-01-15T12:30", "2025-07-15T00:05", "2025-03-09T03:00", "2025-11-02T09:00"]) {
+    expect(toCityTime(fromCityTime(text))).toBe(text);
+  }
+  expect(fromCityTime("2025-07-15T00:05").toISOString()).toBe("2025-07-15T06:05:00.000Z");
+});
+
+test("a link says which city it is about", () => {
+  expect(cityOfLink("#station=Union+Station&city=toronto")).toBe("toronto");
+  // From before there were others.
+  expect(cityOfLink("#stop=1234")).toBe("calgary");
+  expect(cityOfLink("")).toBeNull();
 });

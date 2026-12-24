@@ -10,6 +10,7 @@ import {
 import DepartureRow from "@/components/departure-row";
 import type { MapVehicle } from "@/components/map/vehicle-layer";
 import { useStopArrivals } from "@/hooks/queries";
+import { lineNamed } from "@/lib/city";
 import { formatAgo, formatClock, formatDelay } from "@/lib/format";
 import { useMapStore } from "@/stores/useMapStore";
 import type { BusStop } from "@/types";
@@ -85,7 +86,7 @@ export function VehiclePopup({
         <Header
           color={vehicle.color}
           icon={isTrain ? Train : Bus}
-          title={isTrain ? `${vehicle.label} Line` : `Route ${vehicle.label}`}
+          title={isTrain ? lineNamed(vehicle.label)?.label ?? vehicle.label : `Route ${vehicle.label}`}
           subtitle={vehicle.headsign ? `to ${vehicle.headsign}` : "Destination unknown"}
           onClose={onClose}
         />
@@ -99,7 +100,13 @@ export function VehiclePopup({
           )}
           <Fact
             label={isTrain ? "Position" : "Last report"}
-            value={isTrain ? "Estimated from stop times" : formatAgo(vehicle.timestamp, now)}
+            value={
+              !isTrain
+                ? formatAgo(vehicle.timestamp, now)
+                : vehicle.live
+                  ? "Estimated from stop times"
+                  : "From the timetable"
+            }
           />
           {!isTrain && <Fact label="Bus" value={vehicle.id} />}
           <PunctualityNote route={vehicle.route} className="pt-2 text-xs text-zinc-400" />

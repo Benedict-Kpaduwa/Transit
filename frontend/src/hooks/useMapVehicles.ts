@@ -19,7 +19,8 @@ const toMapVehicle = (v: Vehicle): MapVehicle => ({
   timestamp: v.timestamp,
   nextStop: v.next_stop,
   nextStopTime: v.next_stop_time,
-  delay: v.delay_seconds,
+  delay: v.realtime === false ? undefined : v.delay_seconds,
+  live: v.realtime !== false,
   shapeId: v.shape_id,
   shapeDistance: v.shape_distance,
 });

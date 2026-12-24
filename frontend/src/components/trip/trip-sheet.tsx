@@ -1,3 +1,4 @@
+import { CITY } from "@/lib/city";
 import { Navigation, Search, X } from "lucide-react";
 import { useSheetDrag } from "@/hooks/useSheetDrag";
 import type { Planner } from "@/hooks/useTripPlanner";
@@ -41,7 +42,7 @@ export default function TripSheet({
               {guidance?.detail ??
                 (segments && seconds
                   ? `${formatDuration(seconds)}, tap for steps`
-                  : "Directions with Calgary Transit")}
+                  : `Directions with ${CITY.agency}`)}
             </span>
           </span>
           {!segments && !guiding && <Search className="size-4 text-zinc-500" />}

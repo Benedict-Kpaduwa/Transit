@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import Map from "@/components/Map";
 import { RefreshCw, ArrowLeft, Navigation } from "lucide-react";
 import SplashScreen from "@/components/shared/splash-screen";
 import OfflineScreen from "@/components/shared/offline-screen";
 import ErrorScreen from "@/components/shared/error-screen";
+import { CitySuggestion } from "@/components/city-picker";
+import { CITY } from "@/lib/city";
 import { useStations, useTracks } from "@/hooks/queries";
 import { useInitialLocation } from "@/hooks/useUserLocation";
 import { useOpenLink } from "@/hooks/useSharedLink";
@@ -14,11 +16,12 @@ import { useMapStore } from "@/stores/useMapStore";
 import { MobileHome } from "@/components/mobile-home";
 import MapSearch from "@/components/map/map-search";
 import { useIsMobile } from "@/hooks/use-mobile";
-import type { TrackLine } from "@/types";
+import type { Station, TrackLine } from "@/types";
 
+const NO_STATIONS: Station[] = [];
 const NO_TRACKS: TrackLine[] = [];
 
-const CalgaryMap = () => {
+const CityMap = () => {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -49,11 +52,6 @@ const CalgaryMap = () => {
     if (selectedStation || selectedStop || trackedVehicle) setMobileView("map");
   }, [selectedStation, selectedStop, trackedVehicle, setMobileView]);
 
-  const uniqueStations = useMemo(() => {
-    const { red = [], blue = [] } = stations ?? {};
-    return [...red, ...blue.filter((s) => !s.shared)];
-  }, [stations]);
-
   if (stationsQuery.isLoading || tracksQuery.isLoading) {
     return (
       <SplashScreen
@@ -78,6 +76,7 @@ const CalgaryMap = () => {
 
   return (
     <div className="relative flex flex-col lg:flex-row h-dvh w-full bg-zinc-950 overflow-hidden animate-in fade-in duration-500">
+      <CitySuggestion />
       {/* Mobile "home" dashboard — a sheet over the map; slides down to
           reveal the map, slides back up to return. */}
       {isMobile && <MobileHome open={mobileView === "home"} />}
@@ -107,14 +106,16 @@ const CalgaryMap = () => {
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-red-500/10 rounded-lg border border-red-500/20">
-                <div className="w-2 h-2 rounded-full bg-red-500"></div>
-                <span className="text-red-400 text-[10px] font-black uppercase">Red</span>
-              </div>
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-blue-500/10 rounded-lg border border-blue-500/20">
-                <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                <span className="text-blue-400 text-[10px] font-black uppercase">Blue</span>
-              </div>
+              {/* As many as a phone has room for. */}
+              {CITY.lines.slice(0, 2).map((line) => (
+                <div
+                  key={line.name}
+                  className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1"
+                >
+                  <div className="size-2 rounded-full" style={{ backgroundColor: line.color }} />
+                  <span className="text-[10px] font-black uppercase text-zinc-300">{line.name}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -128,24 +129,27 @@ const CalgaryMap = () => {
                 <div className="flex items-center gap-2 lg:gap-2.5 xl:gap-3">
                   <div className="text-center">
                     <div className="text-base lg:text-lg xl:text-2xl font-black text-white leading-none">
-                      {uniqueStations.length}
+                      {stations?.length}
                     </div>
                     <div className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mt-1">Stations</div>
                   </div>
                   <div className="h-6 xl:h-8 w-px bg-zinc-800"></div>
                   <div className="flex items-center gap-2 lg:gap-3 xl:gap-4">
-                    <div className="flex items-center gap-1.5 xl:gap-2">
-                      <div className="w-2.5 h-2.5 xl:w-3 xl:h-3 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]"></div>
-                      <span className="text-zinc-300 text-xs xl:text-sm font-bold">
-                        {stations?.red.length}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 xl:gap-2">
-                      <div className="w-2.5 h-2.5 xl:w-3 xl:h-3 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]"></div>
-                      <span className="text-zinc-300 text-xs xl:text-sm font-bold">
-                        {stations?.blue.length}
-                      </span>
-                    </div>
+                    {CITY.lines.map((line) => (
+                      <div
+                        key={line.name}
+                        title={line.label}
+                        className="flex items-center gap-1.5 xl:gap-2"
+                      >
+                        <div
+                          className="size-2.5 rounded-full xl:size-3"
+                          style={{ backgroundColor: line.color }}
+                        />
+                        <span className="text-zinc-300 text-xs xl:text-sm font-bold">
+                          {stations?.filter((s) => s.lines.includes(line)).length}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -170,11 +174,11 @@ const CalgaryMap = () => {
         )}
 
         <div className="absolute inset-0">
-          <Map stations={uniqueStations} tracks={tracksQuery.data ?? NO_TRACKS} />
+          <Map stations={stations ?? NO_STATIONS} tracks={tracksQuery.data ?? NO_TRACKS} />
         </div>
       </div>
     </div>
   );
 };
 
-export default CalgaryMap;
+export default CityMap;

@@ -1,3 +1,4 @@
+import { CITY } from "@/lib/city";
 import { Train, MapPin, Wifi } from "lucide-react";
 
 interface SplashStep {
@@ -74,7 +75,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
         {/* Title — matches the app's display weight (font-black). */}
         <h1 className="text-4xl font-black mb-2 tracking-tight">
           <span className="bg-gradient-to-r from-blue-400 via-white to-red-400 bg-clip-text text-transparent">
-            Calgary Transit
+            {CITY.name} Transit
           </span>
         </h1>
         <p className="text-zinc-500 text-sm font-medium tracking-widest uppercase mb-8">
@@ -99,26 +100,24 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
         </div>
 
         {/* Feature indicators */}
-        <div className="flex items-center gap-6 mt-4">
-          <div className="flex items-center gap-2 text-zinc-500">
-            <div className="w-2.5 h-2.5 rounded-full bg-red-500" />
-            <span className="text-xs font-medium">Red Line</span>
-          </div>
-          <div className="flex items-center gap-2 text-zinc-500">
-            <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-            <span className="text-xs font-medium">Blue Line</span>
-          </div>
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-4">
+          {CITY.lines.map((line) => (
+            <div key={line.name} className="flex items-center gap-2 text-zinc-500">
+              <div className="size-2.5 rounded-full" style={{ backgroundColor: line.color }} />
+              <span className="text-xs font-medium">{line.label}</span>
+            </div>
+          ))}
         </div>
 
         <div className="flex items-center justify-center gap-8 mt-10 text-zinc-600">
           <div className="flex flex-col items-center gap-1">
             <MapPin className="w-4 h-4" />
-            <span className="text-[11px] uppercase tracking-wider">45 Stations</span>
+            <span className="text-[11px] uppercase tracking-wider">{CITY.rail}</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">
             <Train className="w-4 h-4" />
-            <span className="text-[11px] uppercase tracking-wider">2 Lines</span>
+            <span className="text-[11px] uppercase tracking-wider">{CITY.lines.length} Lines</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">

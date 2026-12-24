@@ -1,8 +1,10 @@
 import axios from "axios";
+import { CITY, lineNamed } from "@/lib/city";
 import { TrackPath } from "@/lib/track-path";
 import type { BusStop, LngLat, Station, TrackLine } from "@/types";
 
-const API_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+/** Each city has a server of its own. */
+export const API_URL = `${import.meta.env.VITE_API_BASE_URL || "/api"}/${CITY.id}`;
 
 /** Tell the server about a crash. Never throws, and never says where anyone is. */
 export function reportError(message: string, stack = ""): void {
@@ -40,38 +42,25 @@ interface PointFeatures<P> {
   features: Array<{ geometry: { coordinates: LngLat }; properties: P }>;
 }
 
-export async function getStations(): Promise<{ red: Station[]; blue: Station[] }> {
-  const data = await get<
-    PointFeatures<{ name: string; line: "RED" | "BLUE"; order: number }>
-  >("/lrt/stations/sorted");
-  const lines: Record<string, number> = {};
-  for (const { properties } of data.features) {
-    lines[properties.name] = (lines[properties.name] ?? 0) + 1;
-  }
-  const stations = data.features.map(({ geometry, properties }): Station => ({
+/** In order along each line; a station shared by several is listed once. */
+export async function getStations(): Promise<Station[]> {
+  const data = await get<PointFeatures<{ name: string; line: string }>>("/lrt/stations");
+  return data.features.map(({ geometry, properties }) => ({
     name: properties.name,
     coords: geometry.coordinates,
-    line: properties.line === "RED" ? "Red" : "Blue",
-    shared: lines[properties.name] > 1,
-    order: properties.order,
+    // "RED/BLUE" where two lines share it.
+    lines: properties.line.split("/").flatMap((name) => lineNamed(name) ?? []),
   }));
-  return {
-    red: stations.filter((s) => s.line === "Red"),
-    blue: stations.filter((s) => s.line === "Blue"),
-  };
 }
 
 export async function getTracks(): Promise<TrackLine[]> {
   const data = await get<{
-    features: Array<{
-      geometry: { coordinates: LngLat[] };
-      properties: { line: "RED" | "BLUE" };
-    }>;
+    features: Array<{ geometry: { coordinates: LngLat[] }; properties: { line: string } }>;
   }>("/lrt/tracks");
-  return data.features.map((f) => ({
-    line: f.properties.line === "RED" ? "Red" : "Blue",
-    coordinates: f.geometry.coordinates,
-  }));
+  return data.features.flatMap((f) => {
+    const line = lineNamed(f.properties.line);
+    return line ? [{ line, coordinates: f.geometry.coordinates }] : [];
+  });
 }
 
 export async function getBusStops(): Promise<BusStop[]> {
@@ -102,6 +91,10 @@ export const getRouteShape = (route: string) =>
 
 /* ---- Vehicles and alerts ------------------------------------------- */
 
+/** Which live data the city's server has; some cities publish it only by request. */
+export const getLiveSources = async () =>
+  (await get<{ live: { buses: boolean; alerts: boolean } }>("/health")).live;
+
 export interface Vehicle {
   vehicle_id: string;
   trip_id: string;
@@ -113,10 +106,12 @@ export interface Vehicle {
   headsign: string | null;
   position: { latitude: number; longitude: number; bearing: number | null };
   timestamp: number;
-  /** CTrains only: where the train is between its stops. */
+  /** Trains only: where the train is between its stops. */
   next_stop?: string;
   next_stop_time?: number;
   delay_seconds?: number;
+  /** Trains only: false when it is where the timetable says, not a prediction. */
+  realtime?: boolean;
   /** Which track it is on, and how many metres along. */
   shape_id?: string;
   shape_distance?: number;

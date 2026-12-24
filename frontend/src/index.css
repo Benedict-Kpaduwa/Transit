@@ -387,16 +387,6 @@ body,
 .station-marker:focus-visible span {
   scale: 1.5;
 }
-.station-marker .is-red {
-  background: #dc143c;
-}
-.station-marker .is-blue {
-  background: #0088ff;
-}
-.station-marker .is-shared {
-  background: linear-gradient(90deg, #dc143c 50%, #0088ff 50%);
-}
-
 .user-marker,
 .user-marker span {
   display: block;

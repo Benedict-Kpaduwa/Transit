@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "@/lib/city";
 import { startProgress, type Progress } from "@/lib/guidance";
 import type { Coords, TripRoute } from "@/services/api";
 import type { Place } from "@/types";
@@ -34,7 +35,7 @@ export const useGuidanceStore = create<GuidanceStore>()(
       stop: () => set({ trip: null }),
     }),
     {
-      name: "active-trip",
+      name: storageKey("active-trip"),
       // A trip that should have ended hours ago isn't one to resume.
       merge: (saved, current) => {
         const stored = saved as Partial<GuidanceStore> | undefined;

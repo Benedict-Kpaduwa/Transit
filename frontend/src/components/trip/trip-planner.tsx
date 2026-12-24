@@ -1,3 +1,4 @@
+import { CITY } from "@/lib/city";
 import { ChevronRight, Navigation, X } from "lucide-react";
 import type { Planner } from "@/hooks/useTripPlanner";
 import type { TripGuide } from "@/hooks/useTripGuidance";
@@ -28,7 +29,7 @@ export default function TripPlanner({
             {guide.guidance?.headline ?? "Plan a trip"}
           </span>
           <span className="block text-xs text-zinc-400">
-            {guide.guidance?.detail ?? "Directions with Calgary Transit"}
+            {guide.guidance?.detail ?? `Directions with ${CITY.agency}`}
           </span>
         </span>
         <ChevronRight className="ml-auto size-5 text-zinc-500 transition-transform group-hover:translate-x-1" />

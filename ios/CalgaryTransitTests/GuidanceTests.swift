@@ -1,4 +1,5 @@
 import CoreLocation
+import SwiftUI
 import XCTest
 @testable import CalgaryTransit
 
@@ -165,5 +166,30 @@ final class GuidanceTests: XCTestCase {
         let to = PlaceRef(name: "Home, sweet & home", subtitle: "", coordinate: .init(latitude: 51.1, longitude: -114.1))
         XCTAssertEqual(WebLink.trip(from: nil, to: to, mode: .walk)?.absoluteString,
                        "https://transit.benedictk.dev/#to=51%2E10000%2C%2D114%2E10000%2CHome%2C%20sweet%20%26%20home&mode=walking")
+    }
+
+    func testCities() throws {
+        XCTAssertEqual(City.first.id, "calgary")
+        for city in City.all {
+            XCTAssertTrue(city.contains(city.coordinate), city.name)
+            XCTAssertNotNil(TimeZone(identifier: city.timezone), city.name)
+            XCTAssertTrue(city.lines.allSatisfy { Color(hex: $0.color) != nil }, city.name)
+        }
+        XCTAssertEqual(City.first.lines(named: "RED/BLUE").map(\.label), ["Red Line", "Blue Line"])
+        XCTAssertTrue(City.first.lines(named: nil).isEmpty)
+    }
+
+    func testEachCityKeepsItsOwnThingsAndLinks() throws {
+        defer { City.select(City.first) }
+        let stop = StopRef(kind: .stop(id: "12"), title: "", latitude: 0, longitude: 0)
+        City.select(City.first)
+        XCTAssertEqual(City.key("saved"), "saved")
+        XCTAssertEqual(WebLink.stop(stop)?.fragment, "stop=12")
+        City.select(try XCTUnwrap(City.all.first { $0.id == "toronto" }))
+        XCTAssertEqual(City.key("saved"), "saved:toronto")
+        XCTAssertEqual(WebLink.stop(stop)?.fragment, "stop=12&city=toronto")
+        // Noon in Calgary is two in the afternoon there.
+        let noon = Date(timeIntervalSince1970: 1_767_466_800)
+        XCTAssertTrue(noon.cityTime.hasPrefix("2:00"), noon.cityTime)
     }
 }

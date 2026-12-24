@@ -64,7 +64,7 @@ interface AnimState {
 const MIN_DURATION_MS = 1_000;
 const MAX_DURATION_MS = 65_000;
 const DEFAULT_DURATION_MS = 10_000;
-/** ~0.9km at Calgary's latitude — larger jumps snap instead of animating. */
+/** ~0.9km at Canadian latitudes — larger jumps snap instead of animating. */
 const SNAP_DISTANCE_DEG = 0.012;
 /** Movement below this is jitter; don't restart the segment or re-derive bearing. */
 const EPSILON_DEG = 1e-6;

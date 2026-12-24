@@ -1,3 +1,6 @@
+import { CityPicker } from "@/components/city-picker";
+import { CITY } from "@/lib/city";
+import { API_URL } from "@/services/api";
 import { AlertCircle, RefreshCw, Server, Wifi } from "lucide-react";
 
 interface ErrorScreenProps {
@@ -52,7 +55,7 @@ const ErrorScreen = ({
                 Connection Failed
               </h2>
               <p className="text-zinc-500 text-sm">
-                Unable to reach Calgary Transit API
+                Unable to reach the {CITY.name} server
               </p>
             </div>
 
@@ -68,7 +71,7 @@ const ErrorScreen = ({
               <div className="flex items-center gap-3 text-zinc-400">
                 <Server className="w-4 h-4 text-zinc-500" />
                 <code className="text-xs bg-zinc-900/50 px-2 py-1 rounded text-zinc-300">
-                  {import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"}
+                  {API_URL}
                 </code>
               </div>
               <div className="flex items-center gap-3 text-zinc-500 text-xs">
@@ -105,6 +108,9 @@ const ErrorScreen = ({
           {/* Bottom info */}
           <div className="px-8 py-4 bg-zinc-900/50 border-t border-zinc-800">
             <p className="text-zinc-600 text-xs text-center">
+              Or try another city: <CityPicker className="text-zinc-400" />
+            </p>
+            <p className="mt-2 text-zinc-600 text-xs text-center">
               If the problem persists, check your network connection or contact
               support
             </p>

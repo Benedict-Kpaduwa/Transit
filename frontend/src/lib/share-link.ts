@@ -1,4 +1,5 @@
 import type { TimeMode, TravelMode } from "@/hooks/useTripPlanner";
+import { linkCity } from "@/lib/city";
 import type { Place } from "@/types";
 
 /**
@@ -41,6 +42,7 @@ export function writeHash(view: SharedView | null): string {
     if (view.mode !== "transit") params.set("mode", view.mode);
     if (view.timeMode !== "now" && view.time) params.set(view.timeMode, String(view.time));
   }
+  if (linkCity) params.set("city", linkCity);
   return `#${params}`;
 }
 

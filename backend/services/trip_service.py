@@ -6,6 +6,7 @@ stop names and times, the ridden part of the route, and walking directions.
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -14,14 +15,14 @@ import httpx
 import polyline
 from config import settings
 from services import schedule_planner
-from services.gtfs_static import CALGARY_TZ, GtfsStore, get_store, haversine_m, tidy_stop_name
+from services.city import CITY, LOCAL_TZ
+from services.gtfs_static import GtfsStore, get_store, haversine_m, tidy_headsign, tidy_stop_name
 from services.mapbox import get_directions
 from services.realtime import get_alerts
 
 log = logging.getLogger("transit.trips")
 
 TRANSIT_API_PLAN_URL = "https://external.transitapp.com/v3/public/plan"
-ADULT_FARE = "$4.00"  # shown for schedule-based trips, which carry no fare
 PLAN_CACHE_SECONDS = 60
 _plan_cache: Dict[tuple, Tuple[float, dict]] = {}
 
@@ -92,7 +93,10 @@ def _transit_segment(
     later: Optional[List[int]] = None, step_free: Optional[bool] = None,
 ) -> dict:
     if vehicle_type == "CTrain":
-        what = f"the {line}" if line else "the CTrain"
+        ours = any(line == x.label for x in CITY.lines)
+        what = f"the {line or CITY.rail}" if ours or not line else f"the {line} train"
+        if ours and re.search(r"\d$", line):
+            what = line  # "Line 1"
     elif short_name.upper().startswith("M") and line:
         what = line  # "MAX Orange"
     else:
@@ -164,7 +168,7 @@ def _mode_chips(segments: List[dict]) -> List[dict]:
             chips.append(
                 {
                     "type": "train" if train else "bus",
-                    "label": s["line"].replace(" Line", "") if train and s["line"] else s["route_short_name"],
+                    "label": s["route_short_name"],
                     "color": s["color"],
                     "minutes": minutes,
                 }
@@ -314,19 +318,27 @@ def _transit_leg(leg: dict, store: Optional[GtfsStore]) -> Optional[dict]:
     short = str(route.get("route_short_name") or "")
     known = store.route(route.get("real_time_route_id") or short) if store else None
     known = known or (store.route(short) if store else None)
-    is_train = route.get("route_type") == 0 or short.lower() in ("red", "blue")
+    is_rail = route.get("route_type") in (0, 1, 2)
+    if known and route.get("route_type") is not None and (known["route_type"] in (0, 1, 2)) != is_rail:
+        known = None  # another agency's: York Region's bus 1 isn't Toronto's Line 1
     if known:
-        color, line = known["color"], known["line"]
+        color, line = known["color"], known["line_label"]
+        is_train = known["vehicle_type"] == "CTrain"
+        short = known["line"] if is_train else short
     else:
         color = f"#{route['route_color']}" if route.get("route_color") else "#22c55e"
-        line = short.capitalize() if is_train else None
+        is_train = route.get("route_type") in (1, 2)
+        # Another agency's train, such as GO's "Barrie".
+        line = (route.get("route_long_name") or short) if is_train else None
     return _transit_segment(
         vehicle_type="CTrain" if is_train else "Bus",
         short_name=short,
         long_name=route.get("route_long_name") or "",
-        line=f"{line} Line" if is_train and line else line,
+        line=line,
         color=color,
-        headsign=itinerary.get("headsign") or itinerary.get("direction_headsign") or "",
+        headsign=tidy_headsign(
+            itinerary.get("headsign") or itinerary.get("direction_headsign") or "", short
+        ),
         route_id=known["route_id"].split("-")[0] if known else short,
         trip_id=departure.get("rt_trip_id"),
         stops=stops,
@@ -409,7 +421,7 @@ def journey_segments(
                 vehicle_type=route["vehicle_type"],
                 short_name=route["line"] if is_train else route["route_short_name"],
                 long_name=route["route_long_name"],
-                line=f"{route['line']} Line" if is_train else route["line"],
+                line=route["line_label"],
                 color=route["color"],
                 headsign=leg.trip.headsign,
                 route_id=leg.trip.route_id.split("-")[0],
@@ -475,7 +487,7 @@ async def plan_trip(
             leave_time or int(time.time()), arrive_by,
         )
         options = [
-            (journey_segments(store, j, origin, destination), ADULT_FARE) for j in journeys
+            (journey_segments(store, j, origin, destination), CITY.fare) for j in journeys
         ]
     if not options:
         return {"success": False, "error": "No transit route found between these places."}
@@ -495,7 +507,7 @@ async def plan_trip(
         # The first route again, for clients that show only one.
         "segments": routes[0]["segments"],
         "summary": routes[0]["summary"],
-        "timestamp": datetime.now(CALGARY_TZ).isoformat(),
+        "timestamp": datetime.now(LOCAL_TZ).isoformat(),
     }
     now = time.time()
     for old in [k for k, (at, _) in _plan_cache.items() if now - at >= PLAN_CACHE_SECONDS]:

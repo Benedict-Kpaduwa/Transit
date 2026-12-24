@@ -75,7 +75,7 @@ struct AdviceCard: View {
                 Text(advice.headline).font(.title3.bold())
                 Text(advice.detail).font(.subheadline)
                 if advice.phase != .arrived, let at = advice.arriveAt {
-                    Text("Arrive \(at.formatted(date: .omitted, time: .shortened))\(advice.realtime ? " · Live" : "")")
+                    Text("Arrive \(at.cityTime)\(advice.realtime ? " · Live" : "")")
                         .font(.caption)
                 }
             }

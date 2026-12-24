@@ -123,7 +123,7 @@ struct TripRouteCard: View {
                 Text("\(route.minutes) min").font(.title3.bold())
                 Spacer()
                 if let a = route.summary.departAt, let b = route.summary.arriveAt {
-                    Text("\(a.formatted(date: .omitted, time: .shortened)) – \(b.formatted(date: .omitted, time: .shortened))")
+                    Text("\(a.cityTime) – \(b.cityTime)")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -200,7 +200,7 @@ struct PlacePicker: View {
             }
             SearchResultsList(search: search) { item in onPick(PlaceRef(item)) }
         }
-        .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Calgary")
+        .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(City.current.name)")
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -21,6 +21,7 @@ import {
   Train,
   X,
 } from "lucide-react";
+import { fromCityTime, toCityTime } from "@/lib/city";
 import type { ModeChip, NavigationStep, TripRoute, TripSegment } from "@/services/api";
 import { useGeocode } from "@/hooks/queries";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -210,12 +211,6 @@ const TIME_LABELS: Record<TimeMode, string> = {
   arrive: "Arrive by",
 };
 
-/** Local wall-clock value for a datetime-local input. */
-function toInputValue(date: Date): string {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
 export function TripForm({ planner }: { planner: Planner }) {
   const { stepFree, setStepFree } = useSavedStore();
   return (
@@ -265,8 +260,8 @@ export function TripForm({ planner }: { planner: Planner }) {
           <input
             type="datetime-local"
             aria-label="Date and time"
-            value={toInputValue(planner.time)}
-            onChange={(e) => e.target.value && planner.setTime(new Date(e.target.value))}
+            value={toCityTime(planner.time)}
+            onChange={(e) => e.target.value && planner.setTime(fromCityTime(e.target.value))}
             className="min-w-0 flex-1 rounded-lg bg-zinc-800/70 px-2 py-1 text-xs text-zinc-200 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-blue-500/60"
           />
         )}

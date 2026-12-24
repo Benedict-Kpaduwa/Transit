@@ -1,6 +1,7 @@
 .git/
 .trunk/
-deploy/
+deploy/*
+!deploy/start.py
 .github/
 backend/venv/
 backend/__pycache__/

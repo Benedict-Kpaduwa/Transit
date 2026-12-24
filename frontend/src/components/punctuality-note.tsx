@@ -1,3 +1,4 @@
+import { lineNamed } from "@/lib/city";
 import { useReliability } from "@/hooks/queries";
 
 /** "On time 84% of the time lately", once enough has been recorded to say so. */
@@ -9,7 +10,7 @@ export default function PunctualityNote({
   className?: string;
 }) {
   const { data } = useReliability();
-  const key = { RED: "201", BLUE: "202" }[route?.toUpperCase() ?? ""] ?? route;
+  const key = lineNamed(route)?.route ?? route;
   const found = data?.find((r) => r.route_short_name === key);
   if (!found) return null;
   return (

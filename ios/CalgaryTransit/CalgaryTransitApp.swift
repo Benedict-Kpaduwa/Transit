@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Starts over in another city.
+    @Entry var switchCity: (City) -> Void = { _ in }
+}
+
 @main
 struct CalgaryTransitApp: App {
     @State private var model = AppModel()
@@ -9,6 +14,12 @@ struct CalgaryTransitApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(\.switchCity) { city in
+                    model.guide.stop()
+                    City.select(city)
+                    model = AppModel()
+                }
+                .id(model.city)
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { DisruptionCheck.scheduleNext(for: model.saved) }

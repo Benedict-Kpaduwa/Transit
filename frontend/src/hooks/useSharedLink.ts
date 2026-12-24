@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useStations } from "@/hooks/queries";
+import { CITIES, CITY, cityOfLink } from "@/lib/city";
 import { readHash, writeHash, type SharedView } from "@/lib/share-link";
 import { getStop } from "@/services/api";
 import { useMapStore } from "@/stores/useMapStore";
-import type { Station } from "@/types";
 
 /** Open whatever the address bar points at, now and when it changes. */
 export function useOpenLink() {
@@ -12,12 +12,17 @@ export function useOpenLink() {
 
   useEffect(() => {
     if (!data) return;
-    const stations: Station[] = [...data.red, ...data.blue];
     const open = async () => {
+      // Pasted into this tab, but about somewhere else.
+      const city = cityOfLink(window.location.hash);
+      if (city && city !== CITY.id && CITIES.some((c) => c.id === city)) {
+        window.location.reload();
+        return;
+      }
       const view = readHash(window.location.hash);
       const { setSelectedStation, setSelectedStop, openTrip } = useMapStore.getState();
       if (view?.kind === "station") {
-        const station = stations.find((s) => s.name === view.name);
+        const station = data.find((s) => s.name === view.name);
         if (station) setSelectedStation(station);
       } else if (view?.kind === "stop") {
         try {

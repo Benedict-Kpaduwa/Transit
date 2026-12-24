@@ -1,12 +1,14 @@
 """Map layers derived from the static schedule: stations, tracks, stops, shapes."""
 
 import re
+import unicodedata
 from collections import Counter
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
+from services.city import CITY, Line
 from services.gtfs_static import GtfsStore, Trip
 
-LINES = {"RED": "201", "BLUE": "202"}
+LINES = {line.key: line for line in CITY.lines}
 
 
 def _collection(features: List[dict]) -> dict:
@@ -22,9 +24,28 @@ def _cached(store: GtfsStore, key, build):
 def station_name(platform: str) -> str:
     """'SB Victoria Park / Stampede CTrain Station' -> 'Victoria Park / Stampede Station'."""
     name = re.sub(r"^(NB|SB|EB|WB)\s+", "", platform)
+    # What follows names the platform: "@ Platform 2", "- Eastbound Platform".
+    name = re.sub(
+        r"\s*(@ .*|Unload Only|-?\s*\b(\w+bound|Subway|LRT)( Platform)?( Towards .*)?|-?\s*Zone \w)$",
+        "", name,
+    )
+    name = re.sub(r"(?i)\s*\bO-TRAIN\b.*$", "", name)
     name = re.sub(r"\s*\b(CTrain|LRT)\b", "", name)
-    name = re.sub(r"\s*\b(Station|Stn)\b\.?", "", name).strip(" -")
+    if re.match(r"Station ", name):  # Montréal's, as said there: "Station Monk"
+        return name.strip()
+    name = re.sub(r"\s*\b(Station|Stn|Stop)\b\.?", "", name).strip(" -")
     return f"{name} Station"
+
+
+def plain(text: str) -> str:
+    """Lower case, without accents: people type "cote-vertu"."""
+    letters = unicodedata.normalize("NFKD", text.lower())
+    return "".join(c for c in letters if not unicodedata.combining(c))
+
+
+def _spelling(name: str) -> str:
+    """For comparing names: one station's platforms are punctuated differently."""
+    return re.sub(r"[^a-z0-9]", "", plain(name))
 
 
 def full_trips(store: GtfsStore, route_name: str) -> Dict[int, Trip]:
@@ -50,34 +71,85 @@ def full_trips(store: GtfsStore, route_name: str) -> Dict[int, Trip]:
     return result
 
 
+def line_trips(store: GtfsStore, route_name: str) -> List[Trip]:
+    """Enough trips to see every branch of a line, the fullest first."""
+    route_ids = store.route_ids(route_name)[:1]
+    trips = [
+        t for rid in route_ids for t in store.trips_on_route(rid) if t.shape_id in store.shape_range
+    ]
+    found = list(full_trips(store, route_name).values())
+    seen = {(t.direction_id, s) for t in found for s in _stops_of(store, t)}
+    patterns = Counter((t.direction_id, _stops_of(store, t)) for t in trips)
+    examples = {(t.direction_id, _stops_of(store, t)): t for t in trips}
+    for (direction, stops), count in patterns.most_common():
+        # A few odd trips, to a depot say, don't make a branch.
+        if count < len(trips) * 0.05:
+            break
+        if any((direction, s) not in seen for s in stops):
+            found.append(examples[direction, stops])
+            seen |= {(direction, s) for s in stops}
+    return found
+
+
+def _stops_of(store: GtfsStore, trip: Trip) -> tuple:
+    return tuple(store.st_stop[trip.start : trip.end].tolist())
+
+
+def _middle(station: dict) -> Tuple[float, float]:
+    platforms = station["stops"].values()
+    return (
+        sum(s["stop_lat"] for s in platforms) / len(platforms),
+        sum(s["stop_lon"] for s in platforms) / len(platforms),
+    )
+
+
 def _line_stations(store: GtfsStore, line: str) -> List[dict]:
-    """Stations in travel order. Downtown platforms differ by direction."""
+    """
+    Stations in travel order, west end first; then those of each branch, going
+    out along it. Downtown platforms differ by direction.
+    """
+    trips = line_trips(store, LINES[line].route)
+    if not trips:
+        return []
     found: Dict[str, dict] = {}
-    for trip in full_trips(store, LINES[line]).values():
+    for trip in trips:
         for row in range(trip.start, trip.end):
             stop = store.stops[store.stop_ids[store.st_stop[row]]]
             name = station_name(stop["stop_name"])
-            # Platforms of one station are punctuated differently.
-            key = re.sub(r"[^a-z0-9]", "", name.lower())
-            entry = found.setdefault(key, {"name": name, "stops": {}})
+            entry = found.setdefault(_spelling(name), {"name": name, "stops": {}})
             entry["stops"][stop["stop_id"]] = stop
 
-    # Order by distance along one direction's track, which both share.
-    trip = next(iter(full_trips(store, LINES[line]).values()), None)
+    def order_of(trip: Trip) -> List[str]:
+        names = [
+            _spelling(station_name(store.stops[store.stop_ids[i]]["stop_name"]))
+            for i in _stops_of(store, trip)
+        ]
+        return list(dict.fromkeys(names))
+
+    main, branches = order_of(trips[0]), []
+    for trip in trips[1:]:
+        stops = order_of(trip)
+        shared = [i for i, key in enumerate(stops) if key in main or key in branches]
+        first, last = (shared[0], shared[-1]) if shared else (0, len(stops) - 1)
+        main += [key for key in stops[first : last + 1] if key not in main and key not in branches]
+        branches += [*reversed(stops[:first]), *stops[last + 1 :]]
+
+    def along(key: str) -> float:
+        lat, lon = _middle(found[key])
+        spot = store.locate_on_shape(trips[0].shape_id, lon, lat)
+        return spot[0] if spot else 0
+
+    main.sort(key=along)
+    if _middle(found[main[0]])[1] > _middle(found[main[-1]])[1]:
+        main.reverse()
+    order = list(dict.fromkeys(main + branches))
+
     stations = []
-    for entry in found.values():
-        platforms = list(entry["stops"].values())
-        lat = sum(s["stop_lat"] for s in platforms) / len(platforms)
-        lon = sum(s["stop_lon"] for s in platforms) / len(platforms)
-        spot = store.locate_on_shape(trip.shape_id, lon, lat)
+    for key in order:
+        lat, lon = _middle(found[key])
         stations.append(
-            {"name": entry["name"], "lat": lat, "lon": lon, "along": spot[0] if spot else 0,
-             "stop_ids": sorted(entry["stops"])}
+            {"name": found[key]["name"], "lat": lat, "lon": lon, "stop_ids": sorted(found[key]["stops"])}
         )
-    stations.sort(key=lambda s: s["along"])
-    # Both lines read north/west end first.
-    if stations and stations[0]["lon"] > stations[-1]["lon"]:
-        stations.reverse()
     return stations
 
 
@@ -88,30 +160,37 @@ def stations_by_line(store: GtfsStore, line: Optional[str] = None) -> dict:
         features = []
         for key in [line] if line else LINES:
             for order, s in enumerate(_line_stations(store, key), 1):
-                features.append(_station_feature(s, key, LINES[key], order))
+                features.append(_station_feature(s, LINES[key], order))
         return _collection(features)
 
     return _cached(store, ("stations", line), build)
 
 
 def stations(store: GtfsStore) -> dict:
-    """One feature per physical station; shared ones are marked RED/BLUE."""
+    """One feature per physical station; shared ones name every line: "RED/BLUE"."""
 
     def build() -> dict:
         merged: Dict[str, dict] = {}
         for f in stations_by_line(store)["features"]:
             p = f["properties"]
-            seen = merged.get(p["name"])
+            seen = merged.get(_spelling(p["name"]))
             if seen is None:
-                merged[p["name"]] = {**f, "properties": dict(p)}
-            elif seen["properties"]["line"] != p["line"]:
-                seen["properties"].update(line="RED/BLUE", route="201/202")
+                merged[_spelling(p["name"])] = {
+                    **f, "properties": {**p, "line_labels": [p["line_label"]]}
+                }
+                continue
+            all_lines = seen["properties"]
+            if p["line"] not in all_lines["line"].split("/"):
+                all_lines["line"] += f"/{p['line']}"
+                all_lines["route"] += f"/{p['route']}"
+                all_lines["line_labels"].append(p["line_label"])
+            all_lines["stop_ids"] = sorted({*all_lines["stop_ids"], *p["stop_ids"]})
         return _collection(list(merged.values()))
 
     return _cached(store, "stations", build)
 
 
-def _station_feature(s: dict, line: str, route: str, order: int) -> dict:
+def _station_feature(s: dict, line: Line, order: int) -> dict:
     return {
         "type": "Feature",
         "geometry": {
@@ -121,9 +200,11 @@ def _station_feature(s: dict, line: str, route: str, order: int) -> dict:
         "properties": {
             "name": s["name"],
             "stationnam": s["name"],
-            "direction": "North/South" if line == "RED" else "West/East",
-            "route": route,
-            "line": line,
+            "route": line.route,
+            "line": line.key,
+            "line_name": line.name,
+            "line_label": line.label,
+            "color": line.color,
             "type": "LRT_STATION",
             "order": order,
             "stop_ids": s["stop_ids"],
@@ -134,10 +215,10 @@ def _station_feature(s: dict, line: str, route: str, order: int) -> dict:
 def tracks(store: GtfsStore, line: Optional[str] = None) -> dict:
     def build() -> dict:
         features = []
-        for key, route in LINES.items():
+        for key, info in LINES.items():
             if line and key != line:
                 continue
-            for direction, trip in full_trips(store, route).items():
+            for trip in line_trips(store, info.route):
                 pts, _ = store.shape(trip.shape_id)
                 features.append(
                     {
@@ -145,9 +226,11 @@ def tracks(store: GtfsStore, line: Optional[str] = None) -> dict:
                         "geometry": {"type": "LineString", "coordinates": pts.tolist()},
                         "properties": {
                             "line": key,
-                            "route_id": route,
+                            "line_name": info.name,
+                            "color": info.color,
+                            "route_id": info.route,
                             "direction": f"Towards {trip.headsign}",
-                            "direction_id": direction,
+                            "direction_id": trip.direction_id,
                             "type": "LRT_TRACK",
                             "shape_id": trip.shape_id,
                         },

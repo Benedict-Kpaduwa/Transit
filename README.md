@@ -1,21 +1,35 @@
-# Calgary Transit Live Tracker
+# Transit Live
 
-Live CTrains and buses on a 3D map of Calgary, with departure boards and door-to-door trip planning. There is a web app, an iOS app, and one API behind both.
+Live trains and buses on a 3D map of Canadian cities, with departure boards and door-to-door trip planning. It began in Calgary. There is a web app, an iOS app, and one API behind both.
+
+## Cities
+
+| City | Trains | Live buses | Service alerts |
+|---|---|---|---|
+| Calgary | Predictions, when the city publishes them; otherwise the timetable | Yes | Yes |
+| Edmonton | Timetable | Yes | Yes |
+| Toronto (TTC) | Timetable | Yes, with streetcars | Yes |
+| Vancouver (TransLink) | Timetable | With a free key | With a free key |
+| Montréal (STM) | Timetable | With a free key | No |
+| Ottawa (OC Transpo) | Timetable | With a free key | No |
+
+Departures and trip planning work in all of them. Where there is no live data, times are the timetable's and are labelled so.
 
 ## What it does
 
-- **Live map**: buses at their reported GPS positions and CTrains placed between stations, drawn as 3D models when you zoom in. Pick one to see its next stop and delay, or follow it with the camera.
+- **Live map**: buses at their reported GPS positions and trains placed between stations, drawn as 3D models when you zoom in. Pick one to see its next stop and delay, or follow it with the camera.
 - **Departures**: live predictions for any station or bus stop, and for the stops nearest you. Trips with no prediction are labelled "Scheduled".
 - **Trip planner**: transit, driving and walking routes, leaving now, leaving at, or arriving by a given time. Shows walking directions, transfers, stops along the way, later departures, fares and service alerts.
 - **Trip guidance**: start a trip and it tells you when to leave, how far off your bus is and when to get off, using the live trip and your location. If you miss a connection it plans again.
 - **Saved places**: home, work, favourite stops and routes to watch for disruptions. Kept on the device; there are no accounts.
 - **Links** that open a stop, station or trip. Your own location is never put in one.
 - **Offline**: the web app can be installed, and keeps the timetables of saved stops.
-- **Step-free routes**, where the Transit App API says so. The city's schedule has no accessibility data, so the fallback planner can't.
+- **Step-free routes**, where the Transit App API says so. The published schedule isn't used for this, so the fallback planner can't.
 - **Punctuality** of each route, measured by the API over the last 28 days. A route is shown once there are 100 observations.
-- **Service alerts** from the City of Calgary.
+- **Service alerts** from the city.
+- **Several cities**: pick one, or take the suggestion when you are in another. Each keeps its own saved places.
 
-The city publishes no GPS for CTrains. Their positions are estimated from live stop-time predictions and the shape of the track.
+No city here publishes GPS for its trains. Their positions are estimated from stop times and the shape of the track. All are drawn as the same Calgary train.
 
 ## Running it locally
 
@@ -28,10 +42,12 @@ cd backend
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env        # add your keys
-python main.py
+python main.py              # Calgary
+python dev.py               # every city, on ports 8000 to 8005
+python dev.py calgary toronto
 ```
 
-The first start downloads the city's schedule, so give it a minute. After that the API replaces the schedule by itself whenever the city publishes a new one.
+The first start downloads each schedule, so give it a minute. After that the API replaces the schedule by itself whenever the city publishes a new one.
 
 **Web app** (http://localhost:5173)
 
@@ -42,7 +58,7 @@ cp .env.example .env.local  # add VITE_MAPBOX_ACCESS_TOKEN
 pnpm dev
 ```
 
-For local development, set `VITE_API_BASE_URL=http://localhost:8000`. The example value, `/api`, is for production, where Nginx serves both.
+Leave `VITE_API_BASE_URL` at `/api`: the dev server passes `/api/<city>/` on to the right port. Only the cities you started will load.
 
 **iOS app**: see [ios/README.md](ios/README.md).
 
@@ -52,6 +68,9 @@ For local development, set `VITE_API_BASE_URL=http://localhost:8000`. The exampl
 |---|---|---|
 | `backend/.env` | `MAPBOX_ACCESS_TOKEN` | Walking and driving directions, place search |
 | `backend/.env` | `TRANSIT_API_KEY` | Transit App trip planning (optional) |
+| `backend/.env` | `TRANSLINK_API_KEY` | Live Vancouver data, from [TransLink](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources) (optional) |
+| `backend/.env` | `STM_API_KEY` | Live Montréal data, from [STM](https://portail.developpeurs.stm.info/) (optional) |
+| `backend/.env` | `OCTRANSPO_API_KEY` | Live Ottawa data, from [OC Transpo](https://www.octranspo.com/en/plan-your-trip/travel-tools/developers/) (optional) |
 | `frontend/.env.local` | `VITE_MAPBOX_ACCESS_TOKEN` | Map tiles and map search. Visible in the browser, so restrict it by URL |
 | `frontend/.env.local` | `VITE_API_BASE_URL` | Where the API is |
 | `backend/.env` | `DATA_DIR` | Where punctuality history is kept (default `backend/data`) |
@@ -67,9 +86,14 @@ cd frontend && pnpm lint && pnpm build && pnpm test
 
 ## How it fits together
 
+One API process runs per city, all from the same code. `cities.json` describes the cities and is read by the API, the web app, the iOS app and the server's start script. A city with a GTFS schedule can be added there without changing code.
+
 ```
+cities.json                        the cities: feeds, lines, map area
 backend/
   main.py                          HTTP endpoints
+  dev.py                           runs several cities at once
+  services/city.py                 the city this process serves
   services/gtfs_static.py          schedule: download, index, refresh
   services/realtime.py             live vehicles, predictions, alerts
   services/ctrain_interpolation.py where each train is between stops
@@ -85,15 +109,19 @@ frontend/src/
   components/Map.tsx               the map and everything on it
   lib/map/                         map layers and the 3D vehicle layer
   lib/vehicle-animator.ts          smooth movement between position reports
+  lib/city.ts                      the city on screen
   lib/guidance.ts                  what a rider should do next (also in Swift, for iOS)
   hooks/useTripPlanner.ts          trip planner state
   service-worker.js                offline support
   components/trip/                 trip planner UI, desktop and mobile
 ios/                               SwiftUI app
 deploy/                            production compose file and scripts
+  start.py                         starts the chosen cities in the container
 ```
 
 ## API
+
+In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. Plain `/api/` is Calgary, for older apps, and `GET /api/cities` lists what is running.
 
 | Endpoint | Returns |
 |---|---|
@@ -110,7 +138,7 @@ deploy/                            production compose file and scripts
 | `POST /client-errors` | Records a browser crash |
 | `GET /directions/simple` | Walking or driving route |
 | `GET /geocode?q=` | Stations, stops, addresses and places |
-| `GET /lrt/stations`, `/lrt/stations/sorted`, `/lrt/tracks` | CTrain network (GeoJSON) |
+| `GET /lrt/stations`, `/lrt/stations/sorted`, `/lrt/tracks` | Train network (GeoJSON) |
 | `GET /stops`, `/stops/nearby`, `/routes/{route}/shape` | Bus stops and route shapes |
 
 ## Deployment
@@ -119,7 +147,7 @@ Pushing to `master` deploys to AWS EC2. See [DEPLOY.md](DEPLOY.md).
 
 ## Data
 
-Schedule and live feeds come from [Calgary's open data portal](https://data.calgary.ca/). Maps, directions and search come from [Mapbox](https://www.mapbox.com/). Trip planning uses the [Transit App API](https://transitapp.com/apis).
+Schedules and live feeds are the open data of [Calgary](https://data.calgary.ca/), [Edmonton](https://data.edmonton.ca/), [Toronto](https://open.toronto.ca/), [TransLink](https://www.translink.ca/), [STM](https://www.stm.info/) and [OC Transpo](https://www.octranspo.com/), each under its own licence. This app isn't affiliated with any of them. Maps, directions and search come from [Mapbox](https://www.mapbox.com/). Trip planning uses the [Transit App API](https://transitapp.com/apis).
 
 ## Authors
 

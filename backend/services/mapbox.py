@@ -7,14 +7,14 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 from config import settings
+from services.city import CITY
 from services.gtfs_static import GtfsStore
-from services.network import stations
+from services.network import plain, stations
 
 log = logging.getLogger("transit.mapbox")
 
 LngLat = Tuple[float, float]
 
-CALGARY_BBOX = "-114.3155,50.8427,-113.8607,51.2125"
 _CACHE_SECONDS = 24 * 3600
 _CACHE_SIZE = 2000
 _directions_cache: Dict[tuple, Tuple[float, dict]] = {}
@@ -88,7 +88,7 @@ async def get_directions(
 
 
 def search_network(store: Optional[GtfsStore], query: str, limit: int = 3) -> List[dict]:
-    """CTrain stations and stop numbers, which the street geocoder doesn't know."""
+    """Train stations and stop numbers, which the street geocoder doesn't know."""
     if store is None:
         return []
     text = query.strip()
@@ -97,25 +97,25 @@ def search_network(store: Optional[GtfsStore], query: str, limit: int = 3) -> Li
         return [
             {
                 "name": stop["stop_name"],
-                "place_name": f"Stop {stop['stop_code']}, Calgary",
+                "place_name": f"Stop {stop['stop_code']}, {CITY.name}",
                 "coordinates": [stop["stop_lon"], stop["stop_lat"]],
                 "type": "stop",
             }
         ]
-    noise = {"station", "stn", "ctrain", "lrt", "c", "train"}
-    words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in noise]
+    noise = {"station", "stn", "ctrain", "lrt", "c", "train", plain(CITY.rail)}
+    words = [w for w in re.findall(r"[a-z0-9]+", plain(text)) if w not in noise]
     if not words or len("".join(words)) < 3:
         return []
     results = []
     for f in stations(store)["features"]:
         name = f["properties"]["name"]
-        parts = re.findall(r"[a-z0-9]+", name.lower())
+        parts = re.findall(r"[a-z0-9]+", plain(name))
         if all(any(p.startswith(w) for p in parts) for w in words):
-            lines = f["properties"]["line"].title().replace("/", " and ")
+            lines = " and ".join(f["properties"]["line_labels"])
             results.append(
                 {
                     "name": name,
-                    "place_name": f"CTrain station, {lines} Line",
+                    "place_name": f"{CITY.rail} station, {lines}",
                     "coordinates": f["geometry"]["coordinates"],
                     "type": "station",
                 }
@@ -138,7 +138,7 @@ async def geocode(store: Optional[GtfsStore], query: str) -> List[dict]:
     params = {
         "access_token": settings.mapbox_access_token,
         "q": query.strip()[:200],
-        "bbox": CALGARY_BBOX,
+        "bbox": ",".join(map(str, CITY.bounds)),
         "country": "CA",
         "language": "en",
         "limit": 6,

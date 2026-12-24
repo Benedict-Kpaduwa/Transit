@@ -232,7 +232,9 @@ export default function Map({ stations, tracks }: MapProps) {
       root.setAttribute("aria-label", station.name);
       root.title = station.name;
       const dot = document.createElement("span");
-      dot.className = `is-${station.shared ? "shared" : station.line.toLowerCase()}`;
+      // Half and half where two lines meet.
+      const [first, second = first] = station.lines.map((line) => line.color);
+      dot.style.background = `linear-gradient(90deg, ${first} 50%, ${second} 50%)`;
       root.append(dot);
       root.addEventListener("click", (event) => {
         event.stopPropagation();

@@ -17,21 +17,9 @@ struct Arrival: Decodable, Identifiable, Hashable {
     var id: String { "\(tripId ?? UUID().uuidString)|\(stopId ?? "")|\(minutesAway)" }
     var isCTrain: Bool { vehicleType == "CTrain" }
 
-    var badgeColor: Color {
-        if isCTrain { return TransitLine(line ?? routeShortName).color }
-        return Color(hex: color) ?? .busGrey
-    }
+    var badgeColor: Color { Color(hex: color) ?? .busGrey }
 
-    var badgeText: String {
-        if isCTrain {
-            switch TransitLine(line ?? routeShortName) {
-            case .red: return "Red"
-            case .blue: return "Blue"
-            default: break
-            }
-        }
-        return routeShortName ?? "?"
-    }
+    var badgeText: String { (isCTrain ? line : nil) ?? routeShortName ?? "?" }
 
     var timeText: String { Arrival.format(minutes: minutesAway) }
 
@@ -68,9 +56,7 @@ struct RouteBadge: Decodable, Identifiable, Hashable {
     let color: String?
 
     var id: String { "\(routeShortName ?? "")|\(vehicleType ?? "")" }
-    var tint: Color {
-        vehicleType == "CTrain" ? TransitLine(routeShortName).color : (Color(hex: color) ?? .busGrey)
-    }
+    var tint: Color { Color(hex: color) ?? .busGrey }
 
     enum CodingKeys: String, CodingKey { case routeShortName, vehicleType, color }
 
@@ -174,12 +160,14 @@ struct Vehicle: Decodable, Identifiable {
     let color: String?
     let headsign: String?
     let position: Position
+    /// False when a train is where the timetable says, not where a prediction puts it.
+    let realtime: Bool
 
     var id: String { vehicleId }
     var coordinate: CLLocationCoordinate2D { .init(latitude: position.latitude, longitude: position.longitude) }
 
     enum CodingKeys: String, CodingKey {
-        case vehicleId, routeId, routeShortName, line, color, headsign, position
+        case vehicleId, routeId, routeShortName, line, color, headsign, position, realtime
     }
 
     init(from decoder: Decoder) throws {
@@ -194,6 +182,7 @@ struct Vehicle: Decodable, Identifiable {
         color = c.lossyString(.color)
         headsign = c.lossyString(.headsign)
         position = try c.decode(Position.self, forKey: .position)
+        realtime = (try? c.decode(Bool.self, forKey: .realtime)) ?? true
     }
 }
 
@@ -213,4 +202,14 @@ struct VehiclesResponse: Decodable {
         let raw = try c.decode([Lossy<Vehicle>].self, forKey: .vehicles)
         vehicles = raw.compactMap(\.value)
     }
+}
+
+/// Some cities publish live data only on request, so their server may have none.
+struct LiveSources: Decodable {
+    let buses: Bool
+    let alerts: Bool
+}
+
+struct HealthResponse: Decodable {
+    let live: LiveSources
 }

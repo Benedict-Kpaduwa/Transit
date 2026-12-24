@@ -1,3 +1,5 @@
+import { CITY } from "@/lib/city";
+
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
   if (minutes < 60) return `${minutes} min`;
@@ -16,6 +18,7 @@ export function formatClock(unix: number): string {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
+    timeZone: CITY.timezone,
   });
 }
 

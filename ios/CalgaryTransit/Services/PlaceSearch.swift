@@ -4,11 +4,6 @@ import Observation
 /// Apple Maps place search. Replaces the Mapbox Search Box / geocoding calls the web app makes.
 @Observable
 final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
-    static let calgaryRegion = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 51.0447, longitude: -114.0708),
-        span: MKCoordinateSpan(latitudeDelta: 0.45, longitudeDelta: 0.5)
-    )
-
     var query = "" {
         didSet { completer.queryFragment = query }
     }
@@ -19,7 +14,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     override init() {
         super.init()
         completer.delegate = self
-        completer.region = Self.calgaryRegion
+        completer.region = City.current.mapRegion
         completer.resultTypes = [.address, .pointOfInterest, .query]
     }
 
@@ -32,7 +27,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     /// Resolve a completion into a concrete map item with coordinates.
     func resolve(_ completion: MKLocalSearchCompletion) async -> MKMapItem? {
         let request = MKLocalSearch.Request(completion: completion)
-        request.region = Self.calgaryRegion
+        request.region = City.current.mapRegion
         return try? await MKLocalSearch(request: request).start().mapItems.first
     }
 }
