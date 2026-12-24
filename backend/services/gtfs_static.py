@@ -391,6 +391,9 @@ def load_store(directory: Path = GTFS_DATA_DIR) -> GtfsStore:
         )
         trips[tid] = trip
         trips_by_route.setdefault(rid, []).append(trip)
+    if not trips:
+        # Never swap a working schedule for one that says nothing is running.
+        raise ValueError("No trip in trips.txt matches stop_times.txt")
     trip_list = list(trips.values())
     st_trip = np.full(len(st_stop), -1, np.int32)
     for i, t in enumerate(trip_list):
