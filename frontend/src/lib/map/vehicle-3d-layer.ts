@@ -1,7 +1,7 @@
 import mapboxgl from "mapbox-gl";
 import * as THREE from "three";
 import { vehicleAnimator } from "@/lib/vehicle-animator";
-import { loadModel, MODELS, type VehicleType } from "@/lib/map/vehicle-models";
+import { LIVERY, loadModel, MODELS, type VehicleType } from "@/lib/map/vehicle-models";
 
 export interface Vehicle3D {
   id: string;
@@ -95,23 +95,14 @@ export class Vehicle3DLayer implements mapboxgl.CustomLayerInterface {
     const { vehicleType, color } = vehicle;
     const node = new THREE.Group();
     const body = template.clone(true);
-    if (vehicleType === "Bus") {
-      // The bus model ships unpainted, with gaps and inverted faces.
-      const paintwork = this.material(
-        `bus:${color}`,
-        () =>
-          new THREE.MeshStandardMaterial({
-            color,
-            roughness: 0.65,
-            metalness: 0,
-            flatShading: true,
-            side: THREE.DoubleSide,
-          })
-      );
-      body.traverse((child) => {
-        if (child instanceof THREE.Mesh) child.material = paintwork;
-      });
-    }
+    body.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material.name === LIVERY) {
+        child.material = this.material(
+          `livery:${color}`,
+          () => new THREE.MeshStandardMaterial({ color, roughness: 0.5 })
+        );
+      }
+    });
     node.add(body);
 
     // Trains wear Calgary's livery whatever their line, so the line colour
