@@ -1,10 +1,12 @@
 import asyncio
+import re
 from datetime import date, datetime
 
 import httpx
 import pytest
 from google.transit import gtfs_realtime_pb2 as pb
 import main
+from conftest import FILES
 from services import (
     client_errors,
     gtfs_static,
@@ -43,6 +45,27 @@ def test_names_are_tidied(store):
     assert network.station_name("SB Victoria Park / Stampede CTrain Stn") == (
         "Victoria Park / Stampede Station"
     )
+
+
+def test_numeric_ids_stay_text(tmp_path):
+    """The city's ids are all digits. pandas 3 read them as numbers, and no trip matched."""
+    ids = {"T1": "0075", "T2": "76", "B1": "77", "N1": "78"}
+    for name, text in FILES.items():
+        if name in ("trips.txt", "stop_times.txt"):
+            for old, new in ids.items():
+                text = re.sub(rf"\b{old}\b", new, text)
+        (tmp_path / name).write_text(text)
+    assert set(gtfs_static.load_store(tmp_path).trips) == set(ids.values())
+
+
+def test_schedule_without_trips_is_refused(tmp_path):
+    for name, text in FILES.items():
+        (tmp_path / name).write_text(text)
+    (tmp_path / "stop_times.txt").write_text(
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nX,12:00:00,12:00:00,A,1\n"
+    )
+    with pytest.raises(ValueError, match="No trip"):
+        gtfs_static.load_store(tmp_path)
 
 
 def test_service_calendar(store):
