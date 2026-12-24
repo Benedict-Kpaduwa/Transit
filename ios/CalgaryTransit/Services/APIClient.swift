@@ -88,10 +88,22 @@ struct APIClient {
 
     // MARK: Trip planning
 
-    func planTrip(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async throws -> TripPlanResponse {
+    func planTrip(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, stepFree: Bool) async throws -> TripPlanResponse {
         try await get("/trip/plan", query: [
             item("origin_lng", from.longitude), item("origin_lat", from.latitude),
             item("dest_lng", to.longitude), item("dest_lat", to.latitude),
+            item("accessibility", stepFree ? "strict" : "none"),
         ])
+    }
+
+    /// `near` is when the rider expects to be aboard; it settles which day's run is meant.
+    func liveTrip(_ tripId: String, near: Date) async throws -> LiveTrip {
+        let encoded = tripId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tripId
+        return try await get("/trips/\(encoded)/live", query: [item("near", Int(near.timeIntervalSince1970))])
+    }
+
+    func alerts() async throws -> [ServiceAlert] {
+        let r: AlertsResponse = try await get("/alerts")
+        return r.alerts
     }
 }

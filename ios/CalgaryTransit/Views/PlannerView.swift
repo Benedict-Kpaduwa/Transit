@@ -25,16 +25,24 @@ struct PlannerView: View {
                 .listRowInsets(EdgeInsets())
             }
 
+            if model.mode == .transit {
+                Section { Toggle("Step-free only", isOn: Bindable(model.saved).stepFree) }
+            }
+
             results
         }
         .navigationTitle("Directions")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let to = model.destination, let url = WebLink.trip(from: model.origin, to: to, mode: model.mode) {
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Close") { model.goHome() }
             }
         }
         .onChange(of: model.mode) { _, _ in Task { await model.plan() } }
+        .onChange(of: model.saved.stepFree) { _, _ in Task { await model.plan() } }
         .sheet(item: $picking) { field in
             NavigationStack {
                 PlacePicker(title: field == .from ? "Start" : "Destination", allowCurrentLocation: field == .from) { place in
@@ -84,6 +92,19 @@ struct PlannerView: View {
                 }
             }
             if let trip = model.selectedTrip {
+                Section {
+                    Button { model.startTrip() } label: {
+                        Label("Start trip", systemImage: "location.north.line.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                } footer: {
+                    Text("Tells you when to leave, board and get off, even with the phone in your pocket.")
+                }
                 Section("Steps") {
                     ForEach(trip.segments) { SegmentRow(segment: $0) }
                 }
@@ -138,6 +159,9 @@ struct SegmentRow: View {
         var parts = ["\(segment.minutes) min"]
         if segment.isWalk, let d = segment.distance { parts.append("\(Int(d)) m") }
         if !segment.isWalk, let n = segment.numStops { parts.append("\(n) stop\(n == 1 ? "" : "s")") }
+        if !segment.isWalk, let stepFree = segment.stepFree {
+            parts.append(stepFree ? "Step-free" : "Not step-free")
+        }
         return parts.joined(separator: " · ")
     }
 

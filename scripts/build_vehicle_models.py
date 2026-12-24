@@ -5,8 +5,11 @@ Builds the map's 3D bus and CTrain models from code.
 
 Writes frontend/public/models/{bus,train}.glb and scripts/vehicles.blend (for
 looking at or editing by hand). Everything is in metres, faces +Y and stands
-on z = 0. Each model is one mesh with at most four materials, because the map
-may draw hundreds of them:
+on z = 0. Meshes have at most four materials, because the map may draw hundreds
+of them. The bus is one mesh. The train is three, all placed relative to the
+joint in the middle of a car, so the map can bend it round curves: TrainEnd
+(half a car; the other half is the same turned around), TrainJoint and
+TrainPantograph.
 
     Body    everything matt; its colours are stored per vertex
     Glass   windows
@@ -398,7 +401,7 @@ def build_bus():
 
 
 def build_train():
-    """One articulated light-rail car, the same at both ends."""
+    """The parts of one articulated light-rail car, the same at both ends."""
     W, END, JOINT = 1.33, 12.9, 0.42
     levels = [
         (0.42, 0.06, -0.30, 0),
@@ -491,17 +494,17 @@ def build_train():
                 parts.append(cylinder(0.13, 0.12, (s * 1.12, y + dy, 0.36), "steel", segments=14))
         return parts
 
-    front = half()
-    rear = half()
-    for part in rear:  # the other half is the same thing turned around
-        part.matrix_world = Matrix.Rotation(math.pi, 4, "Z") @ part.matrix_world
-    parts = front + rear + bogie(0)
+    end = finish(half(), "TrainEnd")
+    parts = bogie(0)
 
     # Bellows over the middle bogie.
     for i in range(7):
         y = -0.42 + i * 0.14
         w = 2.42 if i % 2 else 2.24
         parts.append(box((w, 0.14, 2.75), (0, y, 2.0), "dark" if i % 2 else "black", 0.03))
+
+    joint = finish(parts, "TrainJoint")
+    parts = []
 
     # Pantograph, raised.
     base, knee, top = (1.75, 3.62), (2.75, 4.2), (1.95, 4.85)
@@ -514,25 +517,41 @@ def build_train():
     for dy in (-0.14, 0.14):
         parts.append(rod((-0.8, top[0] + dy, top[1]), (0.8, top[0] + dy, top[1]), 0.03, "black"))
     parts.append(rod((-0.3, *knee), (0.3, *knee), 0.028, "dark"))
-    return finish(parts, "CTrain")
+    return [end, joint, finish(parts, "TrainPantograph")]
 
 
 # ---- output -----------------------------------------------------------
 
 
-def export(obj, path):
+def export(objects, path):
     bpy.ops.object.select_all(action="DESELECT")
-    obj.select_set(True)
+    for obj in objects:
+        obj.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=str(path), export_format="GLB", use_selection=True, export_yup=True,
         export_apply=True, export_texcoords=False, export_animations=False,
         export_vertex_color="ACTIVE",
     )
-    size = obj.dimensions
-    triangles = sum(len(p.vertices) - 2 for p in obj.data.polygons)
-    print(f"MODEL {path.name}: {triangles} triangles, {path.stat().st_size // 1024} KB, "
-          f"{size.x:.2f} x {size.y:.2f} x {size.z:.2f} m, "
-          f"{[m.name for m in obj.data.materials]}")
+    print(f"MODEL {path.name}: {path.stat().st_size // 1024} KB")
+    for obj in objects:
+        size = obj.dimensions
+        triangles = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+        print(f"MODEL   {obj.name}: {triangles} triangles, "
+              f"{size.x:.2f} x {size.y:.2f} x {size.z:.2f} m, "
+              f"{[m.name for m in obj.data.materials]}")
+
+
+def assemble_car(parts):
+    """A whole car to look at; the exported file holds only its parts."""
+    end, joint, pantograph = parts
+    rear = bpy.data.objects.new("TrainEnd (rear)", end.data)
+    rear.rotation_euler.z = math.pi
+    bpy.context.collection.objects.link(rear)
+    car = bpy.data.objects.new("CTrain", None)
+    bpy.context.collection.objects.link(car)
+    for part in (end, rear, joint, pantograph):
+        part.parent = car
+    return car
 
 
 def preview(objects, folder):
@@ -552,10 +571,10 @@ def preview(objects, folder):
     for extra in (sun, camera):
         scene.collection.objects.link(extra)
     scene.camera = camera
-    for obj in objects:
-        for other in objects:
-            other.hide_render = other is not obj
-        reach = obj.dimensions.y
+    for obj, reach in objects:
+        for other, _ in objects:
+            for part in (other, *other.children):
+                part.hide_render = other is not obj
         views = {
             "front": (0.75, 1.15, 0.45), "rear": (-0.75, -1.15, 0.5),
             "side": (1.75, 0.0, 0.12), "top": (0.35, -0.6, 1.5),
@@ -566,8 +585,9 @@ def preview(objects, folder):
             camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
             scene.render.filepath = str(Path(folder) / f"{obj.name}-{name}.png")
             bpy.ops.render.render(write_still=True)
-    for obj in objects:
-        obj.hide_render = False
+    for obj, _ in objects:
+        for part in (obj, *obj.children):
+            part.hide_render = False
 
 
 def main():
@@ -575,12 +595,13 @@ def main():
     make_materials()
     bus, train = build_bus(), build_train()
     models = ROOT / "frontend/public/models"
-    export(bus, models / "bus.glb")
+    export([bus], models / "bus.glb")
     export(train, models / "train.glb")
+    car = assemble_car(train)
     extra = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     if extra:
-        preview([bus, train], extra[0])
-    bus.location.x, train.location.x = 3, -3  # side by side when opened
+        preview([(bus, 12.6), (car, 26.8)], extra[0])
+    bus.location.x, car.location.x = 3, -3  # side by side when opened
     bpy.ops.outliner.orphans_purge(do_recursive=True)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / "scripts/vehicles.blend"))

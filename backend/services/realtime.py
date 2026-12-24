@@ -94,6 +94,15 @@ _alerts = _Feed(ALERTS_URL, ALERT_REFRESH_SECONDS)
 _parsed: tuple = (None, {})
 
 
+def feed_ages() -> Dict[str, Optional[int]]:
+    """Seconds since each feed was last read; None if it never has been."""
+    now = time.time()
+    return {
+        name: int(now - feed.fetched_at) if feed.fetched_at else None
+        for name, feed in (("vehicles", _vehicles), ("trip_updates", _updates), ("alerts", _alerts))
+    }
+
+
 def parse_trip_updates(feed: pb.FeedMessage) -> Dict[str, TripUpdate]:
     # Some predictions are tiny or negative numbers instead of epochs.
     oldest = (feed.header.timestamp or time.time()) - 24 * 3600

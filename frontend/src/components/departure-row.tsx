@@ -28,7 +28,7 @@ export default function DepartureRow({
         <span className={cn("block text-xs font-bold", arrivalColor(arrival.minutes_away))}>
           {formatArrival(arrival.minutes_away)}
         </span>
-        <span className="block text-[10px] text-zinc-500">
+        <span className="block text-[10px] text-zinc-600 dark:text-zinc-400">
           {!arrival.realtime ? "Scheduled" : late ? formatDelay(arrival.delay_seconds) : "Live"}
         </span>
       </span>

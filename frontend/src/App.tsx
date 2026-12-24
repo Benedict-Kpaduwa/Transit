@@ -7,7 +7,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 2,
+      retry: (failures) => navigator.onLine && failures < 2,
+      // Fail when offline rather than wait: saved timetables take over then.
+      networkMode: "always",
       // Live transit data refetches on its own interval; avoid redundant
       // refetches every time the browser tab regains focus.
       refetchOnWindowFocus: false,

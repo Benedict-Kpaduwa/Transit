@@ -8,6 +8,7 @@ import {
   MapPin,
   Navigation,
   Search,
+  Star,
   Train,
 } from "lucide-react";
 import {
@@ -21,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,12 +84,12 @@ function useServiceStatus() {
     };
   }
   if (!alerts.length) {
-    return { ...base, icon: CheckCircle2, color: "text-green-500", label: "No alerts" };
+    return { ...base, icon: CheckCircle2, color: "text-green-700 dark:text-green-500", label: "No alerts" };
   }
   return {
     ...base,
     icon: AlertTriangle,
-    color: "text-amber-500",
+    color: "text-amber-700 dark:text-amber-500",
     label: `${alerts.length} alert${alerts.length > 1 ? "s" : ""}`,
   };
 }
@@ -305,6 +307,9 @@ const AppSidebar = () => {
           </Section>
         )}
 
+        <Section icon={Star} title="Saved">
+          <SavedPanel />
+        </Section>
         <Section icon={Clock} title="Nearby CTrain departures">
           <NearbyDepartures vehicleType="CTrain" />
         </Section>

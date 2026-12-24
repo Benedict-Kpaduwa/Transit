@@ -1,8 +1,27 @@
 import axios from "axios";
+import { TrackPath } from "@/lib/track-path";
 import type { BusStop, LngLat, Station, TrackLine } from "@/types";
 
+const API_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+/** Tell the server about a crash. Never throws, and never says where anyone is. */
+export function reportError(message: string, stack = ""): void {
+  if (!import.meta.env.PROD) return; // while developing, the console is right there
+  const body = JSON.stringify({
+    message: message.slice(0, 500),
+    stack: stack.slice(0, 4000),
+    page: window.location.pathname, // without the hash, which can hold places
+  });
+  fetch(`${API_URL}/client-errors`, {
+    method: "POST",
+    body,
+    headers: { "Content-Type": "application/json" },
+    keepalive: true,
+  }).catch(() => {});
+}
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:8000",
+  baseURL: API_URL,
   timeout: 45_000,
 });
 
@@ -98,7 +117,17 @@ export interface Vehicle {
   next_stop?: string;
   next_stop_time?: number;
   delay_seconds?: number;
+  /** Which track it is on, and how many metres along. */
+  shape_id?: string;
+  shape_distance?: number;
 }
+
+export const getShape = async (id: string) => {
+  const shape = await get<{ coordinates: LngLat[]; distances: number[] }>(
+    `/shapes/${encodeURIComponent(id)}`
+  );
+  return new TrackPath(shape.coordinates, shape.distances);
+};
 
 export const getCTrains = async () =>
   (await get<{ vehicles: Vehicle[] }>("/vehicles/ctrains")).vehicles;
@@ -172,6 +201,56 @@ export const getStopArrivals = async (stopId: string) =>
     })
   ).arrivals;
 
+/** The stop itself, with the routes that call there. */
+export async function getStop(stopId: string): Promise<BusStop> {
+  const { stop, routes_serving } = await get<{
+    stop: {
+      stop_id: string;
+      stop_code: string;
+      stop_name: string;
+      coordinates: { latitude: number; longitude: number };
+    };
+    routes_serving: Array<{ route_short_name: string }>;
+  }>(`/arrivals/${encodeURIComponent(stopId)}`, { limit: 1 });
+  return {
+    id: stop.stop_id,
+    name: stop.stop_name,
+    code: stop.stop_code,
+    coords: [stop.coordinates.longitude, stop.coordinates.latitude],
+    routes: routes_serving.map((r) => r.route_short_name),
+  };
+}
+
+export interface Timetable {
+  valid_until: number;
+  services: Array<{
+    route_short_name: string;
+    line: string | null;
+    vehicle_type: "CTrain" | "Bus";
+    color: string;
+    headsign: string;
+  }>;
+  /** [departure time, index into `services`], soonest first. */
+  departures: Array<[number, number]>;
+}
+
+export const getTimetable = (stop: { kind: "station" | "stop"; id: string }) =>
+  get<Timetable>("/timetable", {
+    [stop.kind === "station" ? "station" : "stop_id"]: stop.id,
+    days: 3,
+  });
+
+export interface Punctuality {
+  route_short_name: string;
+  on_time_percent: number;
+  late_percent: number;
+  average_delay_seconds: number;
+}
+
+/** Empty until the server has watched a route for long enough to say. */
+export const getReliability = async () =>
+  (await get<{ routes: Punctuality[] }>("/reliability")).routes;
+
 /* ---- Trip planning ------------------------------------------------- */
 
 export interface GeocodingResult {
@@ -207,6 +286,7 @@ export interface NavigationStep {
 
 export interface TripSegment {
   type: "walk" | "transit" | "drive";
+  trip_id?: string | null;
   instruction: string;
   from: TripStop;
   to: TripStop;
@@ -227,6 +307,8 @@ export interface TripSegment {
   realtime?: boolean;
   delay_seconds?: number;
   later_departures?: number[];
+  /** Null when nobody publishes it. */
+  step_free?: boolean | null;
   alerts?: Omit<ServiceAlert, "routes">[];
 }
 
@@ -260,9 +342,30 @@ export interface TripPlan {
   routes?: TripRoute[];
 }
 
+/** One trip as it is running now. */
+export interface LiveTrip {
+  trip_id: string;
+  realtime: boolean;
+  cancelled: boolean;
+  delay_seconds: number;
+  stops: Array<{
+    stop_id: string;
+    name: string;
+    coordinates: LngLat;
+    scheduled: number;
+    time: number;
+    passed: boolean;
+    skipped: boolean;
+  }>;
+}
+
+export const getLiveTrip = (tripId: string, near: number) =>
+  get<LiveTrip>(`/trips/${encodeURIComponent(tripId)}/live`, { near: Math.round(near) });
+
 export interface TripTime {
   leaveTime?: number;
   arriveBy?: number;
+  stepFree?: boolean;
 }
 
 const endpoints = (origin: Coords, destination: Coords) => ({
@@ -277,6 +380,7 @@ export const planTrip = (origin: Coords, destination: Coords, time: TripTime) =>
     ...endpoints(origin, destination),
     leave_time: time.leaveTime,
     arrive_by: time.arriveBy,
+    accessibility: time.stepFree ? "strict" : undefined,
   });
 
 export interface SimpleDirections {

@@ -8,6 +8,7 @@ venv/
 env/
 ENV/
 gtfs_data/
+data/
 gtfs_static.zip
 
 # Python

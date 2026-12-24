@@ -112,9 +112,9 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
             )}
           </div>
 
-          {isOpen && (
-            <CommandList className="max-h-60 overflow-y-auto">
-              {error ? (
+          {/* Always there, because the input refers to it by id. */}
+          <CommandList className={cn("max-h-60 overflow-y-auto", !isOpen && "hidden")}>
+              {!isOpen ? null : error ? (
                 <CommandEmpty className="py-6 text-center">
                   <div className="flex flex-col items-center justify-center space-y-1">
                     <p className="text-sm font-medium text-destructive">
@@ -163,7 +163,6 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
                 </CommandGroup>
               ) : null}
             </CommandList>
-          )}
         </Command>
       </section>
   );

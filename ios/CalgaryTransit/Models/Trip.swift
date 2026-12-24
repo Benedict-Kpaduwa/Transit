@@ -2,20 +2,34 @@ import Foundation
 import SwiftUI
 import CoreLocation
 
-struct TripPlace: Decodable {
+struct TripPlace: Codable {
     let name: String?
+    let stopId: String?
     let coordinate: CLLocationCoordinate2D?
+    /// Only for the stops along a ride.
+    let time: Date?
 
-    enum CodingKeys: String, CodingKey { case name, coordinates }
+    enum CodingKeys: String, CodingKey { case name, stopId, coordinates, time }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = c.lossyString(.name)
+        stopId = c.lossyString(.stopId)
         coordinate = (try? c.decode([Double].self, forKey: .coordinates)).flatMap(GeoGeometry.coordinate)
+        time = c.lossyDate(.time)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(stopId, forKey: .stopId)
+        try c.encodeIfPresent(coordinate.map { [$0.longitude, $0.latitude] }, forKey: .coordinates)
+        try c.encodeIfPresent(time?.timeIntervalSince1970, forKey: .time)
     }
 }
 
-struct TripSegment: Decodable, Identifiable {
+/// Encodable as well, so a trip under way survives the app being closed.
+struct TripSegment: Codable, Identifiable {
     let id = UUID()
     let type: String
     let instruction: String?
@@ -24,6 +38,10 @@ struct TripSegment: Decodable, Identifiable {
     let line: String?
     let color: String?
     let headsign: String?
+    let tripId: String?
+    /// Whether the ride can be made without stairs. Nil when nobody has said.
+    let stepFree: Bool?
+    let stops: [TripPlace]
     let from: TripPlace?
     let to: TripPlace?
     let numStops: Int?
@@ -57,7 +75,7 @@ struct TripSegment: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case type, instruction, vehicleType, routeShortName, line, color, headsign
-        case from, to, numStops, duration, distance, departureTime, arrivalTime, geometry
+        case tripId, stepFree, stops, from, to, numStops, duration, distance, departureTime, arrivalTime, geometry
     }
 
     init(from decoder: Decoder) throws {
@@ -69,13 +87,16 @@ struct TripSegment: Decodable, Identifiable {
         line = c.lossyString(.line)
         color = c.lossyString(.color)
         headsign = c.lossyString(.headsign)
+        tripId = c.lossyString(.tripId)
+        stepFree = try? c.decode(Bool.self, forKey: .stepFree)
+        stops = (try? c.decode([TripPlace].self, forKey: .stops)) ?? []
         from = try? c.decode(TripPlace.self, forKey: .from)
         to = try? c.decode(TripPlace.self, forKey: .to)
         numStops = c.lossyDouble(.numStops).map(Int.init)
         duration = c.lossyDouble(.duration) ?? 0
         distance = c.lossyDouble(.distance)
-        departureTime = c.lossyDouble(.departureTime).map { Date(timeIntervalSince1970: $0) }
-        arrivalTime = c.lossyDouble(.arrivalTime).map { Date(timeIntervalSince1970: $0) }
+        departureTime = c.lossyDate(.departureTime)
+        arrivalTime = c.lossyDate(.arrivalTime)
 
         var coords = (try? c.decode(GeoGeometry.self, forKey: .geometry))?.lines.first ?? []
         if coords.count < 2, let a = from?.coordinate, let b = to?.coordinate {
@@ -83,9 +104,31 @@ struct TripSegment: Decodable, Identifiable {
         }
         path = coords
     }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(type, forKey: .type)
+        try c.encodeIfPresent(instruction, forKey: .instruction)
+        try c.encodeIfPresent(vehicleType, forKey: .vehicleType)
+        try c.encodeIfPresent(routeShortName, forKey: .routeShortName)
+        try c.encodeIfPresent(line, forKey: .line)
+        try c.encodeIfPresent(color, forKey: .color)
+        try c.encodeIfPresent(headsign, forKey: .headsign)
+        try c.encodeIfPresent(tripId, forKey: .tripId)
+        try c.encodeIfPresent(stepFree, forKey: .stepFree)
+        try c.encode(stops, forKey: .stops)
+        try c.encodeIfPresent(from, forKey: .from)
+        try c.encodeIfPresent(to, forKey: .to)
+        try c.encodeIfPresent(numStops, forKey: .numStops)
+        try c.encode(duration, forKey: .duration)
+        try c.encodeIfPresent(distance, forKey: .distance)
+        try c.encodeIfPresent(departureTime?.timeIntervalSince1970, forKey: .departureTime)
+        try c.encodeIfPresent(arrivalTime?.timeIntervalSince1970, forKey: .arrivalTime)
+        try c.encode(GeoGeometry(line: path), forKey: .geometry)
+    }
 }
 
-struct TripSummary: Decodable {
+struct TripSummary: Codable {
     let totalDuration: Double
     let totalWalkingDistanceText: String?
     let transitLine: String?
@@ -105,12 +148,23 @@ struct TripSummary: Decodable {
         transitLine = c.lossyString(.transitLine)
         numTransfers = c.lossyDouble(.numTransfers).map(Int.init)
         fare = c.lossyString(.fare)
-        departAt = c.lossyDouble(.departAt).map { Date(timeIntervalSince1970: $0) }
-        arriveAt = c.lossyDouble(.arriveAt).map { Date(timeIntervalSince1970: $0) }
+        departAt = c.lossyDate(.departAt)
+        arriveAt = c.lossyDate(.arriveAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(totalDuration, forKey: .totalDuration)
+        try c.encodeIfPresent(totalWalkingDistanceText, forKey: .totalWalkingDistanceText)
+        try c.encodeIfPresent(transitLine, forKey: .transitLine)
+        try c.encodeIfPresent(numTransfers, forKey: .numTransfers)
+        try c.encodeIfPresent(fare, forKey: .fare)
+        try c.encodeIfPresent(departAt?.timeIntervalSince1970, forKey: .departAt)
+        try c.encodeIfPresent(arriveAt?.timeIntervalSince1970, forKey: .arriveAt)
     }
 }
 
-struct TripRoute: Decodable, Identifiable {
+struct TripRoute: Codable, Identifiable {
     let id = UUID()
     let segments: [TripSegment]
     let summary: TripSummary
@@ -146,4 +200,48 @@ struct TripPlanResponse: Decodable {
             routes = []
         }
     }
+}
+
+// MARK: - A trip as it is running now
+
+struct LiveTrip: Decodable {
+    struct Stop: Decodable {
+        let stopId: String
+        let name: String?
+        let scheduled: Date
+        let time: Date
+        let passed: Bool
+        let skipped: Bool
+
+        enum CodingKeys: String, CodingKey { case stopId, name, scheduled, time, passed, skipped }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard let time = c.lossyDate(.time) else {
+                throw DecodingError.dataCorruptedError(forKey: .time, in: c, debugDescription: "No time")
+            }
+            stopId = c.lossyString(.stopId) ?? ""
+            name = c.lossyString(.name)
+            self.time = time
+            scheduled = c.lossyDate(.scheduled) ?? time
+            passed = (try? c.decode(Bool.self, forKey: .passed)) ?? false
+            skipped = (try? c.decode(Bool.self, forKey: .skipped)) ?? false
+        }
+    }
+
+    let tripId: String
+    let realtime: Bool
+    let cancelled: Bool
+    let stops: [Stop]
+}
+
+struct ServiceAlert: Decodable, Identifiable {
+    let id: String
+    let title: String
+    let description: String?
+    let routes: [String]
+}
+
+struct AlertsResponse: Decodable {
+    let alerts: [ServiceAlert]
 }

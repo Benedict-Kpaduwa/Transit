@@ -89,7 +89,7 @@ def _transit_segment(
     *, vehicle_type: str, short_name: str, long_name: str, line: Optional[str],
     color: str, headsign: str, route_id: str, trip_id: Optional[str],
     stops: List[dict], coordinates: List[List[float]], realtime: bool, delay: int,
-    later: Optional[List[int]] = None,
+    later: Optional[List[int]] = None, step_free: Optional[bool] = None,
 ) -> dict:
     if vehicle_type == "CTrain":
         what = f"the {line}" if line else "the CTrain"
@@ -123,6 +123,8 @@ def _transit_segment(
         "realtime": realtime,
         "delay_seconds": delay,
         "later_departures": later or [],
+        # None when nobody says; the published schedule never does.
+        "step_free": step_free,
         "geometry": {"type": "LineString", "coordinates": coordinates},
         "alerts": [],
     }
@@ -267,6 +269,18 @@ def _decode(encoded: Optional[str]) -> List[List[float]]:
         return []
 
 
+def _step_free(departure: dict, board: dict, alight: dict) -> Optional[bool]:
+    """GTFS convention: 1 is accessible, 2 is not, anything else is unknown."""
+    flags = (
+        departure.get("wheelchair_accessible"),
+        board.get("wheelchair_boarding"),
+        alight.get("wheelchair_boarding"),
+    )
+    if 2 in flags:
+        return False
+    return True if all(f == 1 for f in flags) else None
+
+
 def _transit_leg(leg: dict, store: Optional[GtfsStore]) -> Optional[dict]:
     departures = [d for d in leg.get("departures") or [] if not d.get("is_cancelled")]
     if not departures:
@@ -323,6 +337,7 @@ def _transit_leg(leg: dict, store: Optional[GtfsStore]) -> Optional[dict]:
             - (departure.get("scheduled_departure_time") or departure.get("departure_time") or 0)
         ),
         later=[d["departure_time"] for d in departures[1:3] if d.get("departure_time")],
+        step_free=_step_free(departure, raw_stops[0], raw_stops[-1]),
     )
 
 

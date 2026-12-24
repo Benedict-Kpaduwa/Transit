@@ -273,6 +273,9 @@ body,
    behind the map). Everything visual sits on the children. */
 
 .vehicle-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: grid;
   place-items: center;
   width: 40px;
@@ -285,6 +288,8 @@ body,
 .vehicle-marker__heading {
   inset: 0;
 }
+/* No blurred shadows or filters on these: with hundreds of badges moving every
+   frame, they alone take the map from 60 frames a second to 10. */
 /* A small arrow riding the edge of the badge, pointing the way it travels. */
 .vehicle-marker__heading::before {
   content: "";
@@ -295,7 +300,6 @@ body,
   border: 6px solid transparent;
   border-top: 0;
   border-bottom: 9px solid var(--vehicle-color);
-  filter: drop-shadow(0 0 1px #fff);
 }
 .vehicle-marker__dot {
   display: grid;
@@ -306,7 +310,7 @@ body,
   border: 2px solid #fff;
   background: var(--vehicle-color);
   color: #fff;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3);
 }
 .vehicle-marker__dot svg {
   width: 15px;
@@ -322,10 +326,32 @@ body,
   font-weight: 700;
   line-height: 14px;
   white-space: nowrap;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.55);
 }
 .vehicle-marker.is-tracked .vehicle-marker__dot {
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--vehicle-color) 40%, transparent);
+}
+
+.vehicle-marker[hidden] {
+  display: none;
+}
+
+/* Across the whole city, hundreds of badges would be a smear: use dots. */
+.vehicles-far .vehicle-marker:not(.is-tracked) {
+  width: 16px;
+  height: 16px;
+
+  .vehicle-marker__dot {
+    width: 11px;
+    height: 11px;
+    border-width: 1.5px;
+    box-shadow: none;
+  }
+  .vehicle-marker__dot svg,
+  .vehicle-marker__heading,
+  .vehicle-marker__label {
+    display: none;
+  }
 }
 
 /* Close up the 3D model is the marker: keep the label, floated above it. */

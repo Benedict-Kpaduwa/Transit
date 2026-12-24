@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useBuses, useCTrains } from "@/hooks/queries";
+import { useBuses, useCTrains, useShapes } from "@/hooks/queries";
 import { vehicleAnimator } from "@/lib/vehicle-animator";
 import { useMapStore } from "@/stores/useMapStore";
 import type { MapVehicle } from "@/components/map/vehicle-layer";
@@ -20,6 +20,8 @@ const toMapVehicle = (v: Vehicle): MapVehicle => ({
   nextStop: v.next_stop,
   nextStopTime: v.next_stop_time,
   delay: v.delay_seconds,
+  shapeId: v.shape_id,
+  shapeDistance: v.shape_distance,
 });
 
 /** The vehicles to draw: whatever is switched on, or just the one followed. */
@@ -42,7 +44,20 @@ export function useMapVehicles() {
     ].map(toMapVehicle);
   }, [trackedVehicle, showLiveTrains, showLiveBuses, trains.data, buses.data]);
 
-  useEffect(() => vehicleAnimator.setVehicles(vehicles), [vehicles]);
+  const shapeIds = useMemo(
+    () => [...new Set(vehicles.flatMap((v) => v.shapeId ?? []))].sort(),
+    [vehicles]
+  );
+  const shapes = useShapes(shapeIds);
+
+  useEffect(() => {
+    vehicleAnimator.setVehicles(
+      vehicles.map((v) => {
+        const path = v.shapeId ? shapes[shapeIds.indexOf(v.shapeId)] : undefined;
+        return path ? { ...v, track: { path, distance: v.shapeDistance ?? 0 } } : v;
+      })
+    );
+  }, [vehicles, shapes, shapeIds]);
   useEffect(() => () => vehicleAnimator.clear(), []);
 
   return { vehicles, trains, buses };

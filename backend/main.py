@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated, Literal, Optional
@@ -11,7 +12,7 @@ from config import settings
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from services import network
+from services import client_errors, network, reliability
 from services.arrivals_service import (
     get_nearby_stops_with_arrivals,
     get_station_arrivals,
@@ -20,8 +21,9 @@ from services.arrivals_service import (
 )
 from services.ctrain_interpolation import get_interpolated_ctrain_positions
 from services.gtfs_static import CALGARY_TZ, GtfsStore, get_store, keep_current
+from services.live_trip import get_trip_status, timetable, timetable_stops
 from services.mapbox import geocode, get_directions
-from services.realtime import get_alerts, get_vehicle_positions
+from services.realtime import feed_ages, get_alerts, get_vehicle_positions
 from services.trip_service import plan_trip
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -32,9 +34,13 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # In the background, so the server answers /health while it loads.
-    task = asyncio.create_task(keep_current())
+    tasks = [
+        asyncio.create_task(keep_current()),
+        asyncio.create_task(reliability.keep_recording()),
+    ]
     yield
-    task.cancel()
+    for task in tasks:
+        task.cancel()
 
 
 app = FastAPI(
@@ -45,7 +51,7 @@ app = FastAPI(
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"]
+    CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"]
 )
 
 Lat = Annotated[float, Query(ge=-90, le=90)]
@@ -92,8 +98,17 @@ async def health():
         "schedule_current": bool(store and store.covers(today)),
         "mapbox_configured": bool(settings.mapbox_access_token),
         "transit_api_configured": bool(settings.transit_api_key),
+        # Read by the uptime check in .github/workflows/uptime.yml.
+        "feed_age_seconds": feed_ages(),
+        "client_errors_last_hour": client_errors.last_hour(),
         "timestamp": _now(),
     }
+
+
+@app.post("/client-errors", status_code=204)
+async def report_client_error(error: client_errors.ClientError):
+    """Crash reports from the web app."""
+    client_errors.record(error)
 
 
 # ---- Departures -------------------------------------------------------
@@ -145,6 +160,33 @@ async def arrivals_for_stop(
     return result
 
 
+@app.get("/timetable")
+def get_timetable(
+    stop_id: Optional[str] = None,
+    station: Optional[str] = None,
+    days: int = Query(2, ge=1, le=3),
+):
+    """Every scheduled departure from a stop or station, to keep for offline use."""
+    store = _store()
+    stops = timetable_stops(store, stop_id, station)
+    if not stops:
+        raise HTTPException(404, "No such stop or station")
+    return timetable(store, stops, time.time(), days)
+
+
+@app.get("/trips/{trip_id}/live")
+async def live_trip(
+    trip_id: str,
+    near: Optional[int] = Query(None, description="Unix time the rider expects to be on it"),
+):
+    """One trip as it is running now: when it reaches each stop and where it is."""
+    _store()
+    status = await get_trip_status(trip_id, near)
+    if status is None:
+        raise HTTPException(404, f"Trip {trip_id} is not running")
+    return status
+
+
 # ---- Vehicles and alerts ----------------------------------------------
 
 
@@ -170,6 +212,16 @@ async def get_buses(route: Optional[str] = None):
         "route_filter": route,
         "vehicles": vehicles,
         "timestamp": _now(),
+    }
+
+
+@app.get("/reliability")
+def get_reliability(route: Optional[str] = None):
+    """How punctual routes have been lately, from delays recorded by this server."""
+    return {
+        "window_days": reliability.WINDOW_DAYS,
+        "on_time_means": "up to 1 minute early or 5 minutes late",
+        "routes": reliability.summary(route),
     }
 
 
@@ -258,6 +310,19 @@ def route_shape(route_id: str, direction: Optional[int] = Query(None, ge=0, le=1
     if shape is None:
         raise HTTPException(404, f"Route {route_id} not found")
     return shape
+
+
+@app.get("/shapes/{shape_id}")
+def get_shape(shape_id: str):
+    """The path of a trip, with the distance in metres at each point."""
+    points, distances = _store().shape(shape_id)
+    if not len(points):
+        raise HTTPException(404, f"Shape {shape_id} not found")
+    return {
+        "shape_id": shape_id,
+        "coordinates": points.round(6).tolist(),
+        "distances": (distances * 1000).round(1).tolist(),
+    }
 
 
 @app.get("/lrt/stations")

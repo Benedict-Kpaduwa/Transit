@@ -24,7 +24,8 @@ FROM python:3.12-slim
 # rather than whatever version the base image carries.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONTZPATH=""
+    PYTHONTZPATH="" \
+    DATA_DIR=/data
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nginx \
@@ -52,6 +53,7 @@ COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
 # Non-root user
 RUN useradd --create-home appuser \
+    && mkdir -p /data && chown appuser:appuser /data \
     && chown -R appuser:appuser /app \
     && chown -R appuser:appuser /var/www/html \
     && chown -R appuser:appuser /var/log/nginx \

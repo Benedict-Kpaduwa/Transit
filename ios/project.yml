@@ -37,6 +37,28 @@ targets:
         API_BASE_URL: $(API_BASE_URL)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocationWhenInUseUsageDescription: Calgary Transit uses your location to show nearby stops and plan trips from where you are.
+        WEB_BASE_URL: https://transit.benedictk.dev
+        # location: guidance during a trip. fetch: disruptions on watched routes.
+        UIBackgroundModes: [location, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.benedictkpaduwa.calgarytransit.alerts]
+        NSLocationWhenInUseUsageDescription: Calgary Transit uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+  CalgaryTransitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CalgaryTransitTests
+    dependencies:
+      - target: CalgaryTransit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  CalgaryTransit:
+    build:
+      targets:
+        CalgaryTransit: all
+        CalgaryTransitTests: [test]
+    test:
+      targets: [CalgaryTransitTests]

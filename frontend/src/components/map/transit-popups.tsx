@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Bus, Crosshair, Loader2, Navigation, Route, Train, X } from "lucide-react";
 import Popup from "@/components/map/map-popup";
+import PunctualityNote from "@/components/punctuality-note";
+import {
+  SaveStopButton,
+  ShareButton,
+  WatchRouteButton,
+} from "@/components/shared/small-actions";
 import DepartureRow from "@/components/departure-row";
 import type { MapVehicle } from "@/components/map/vehicle-layer";
 import { useStopArrivals } from "@/hooks/queries";
@@ -9,7 +15,7 @@ import { useMapStore } from "@/stores/useMapStore";
 import type { BusStop } from "@/types";
 
 const CARD =
-  "w-[min(300px,calc(100vw-3rem))] overflow-hidden rounded-2xl border border-zinc-700/60 bg-zinc-900 text-white shadow-2xl";
+  "dark w-[min(300px,calc(100vw-3rem))] overflow-hidden rounded-2xl border border-zinc-700/60 bg-zinc-900 text-white shadow-2xl";
 
 function Header({
   color,
@@ -17,7 +23,9 @@ function Header({
   title,
   subtitle,
   onClose,
+  children,
 }: {
+  children?: React.ReactNode;
   color: string;
   icon: typeof Bus;
   title: string;
@@ -33,6 +41,7 @@ function Header({
         <p className="text-base font-bold leading-tight">{title}</p>
         <p className="truncate text-xs text-white/90">{subtitle}</p>
       </div>
+      {children && <div className="-m-1 flex self-start">{children}</div>}
       <button
         onClick={onClose}
         className="-m-1 self-start rounded-full p-1.5 hover:bg-black/20"
@@ -93,6 +102,7 @@ export function VehiclePopup({
             value={isTrain ? "Estimated from stop times" : formatAgo(vehicle.timestamp, now)}
           />
           {!isTrain && <Fact label="Bus" value={vehicle.id} />}
+          <PunctualityNote route={vehicle.route} className="pt-2 text-xs text-zinc-400" />
           <div className="mt-2.5 grid grid-cols-2 gap-2">
             <button
               onClick={() => {
@@ -118,6 +128,10 @@ export function VehiclePopup({
             >
               <Route className="size-3.5" /> View route
             </button>
+            <WatchRouteButton
+              route={{ route: vehicle.route, label: vehicle.label, color: vehicle.color }}
+              className="col-span-2 rounded-xl bg-zinc-800 py-2 text-xs font-semibold hover:bg-zinc-700"
+            />
           </div>
         </div>
       </div>
@@ -138,7 +152,12 @@ export function StopPopup({ stop, onClose }: { stop: BusStop; onClose: () => voi
           title={stop.name}
           subtitle={`Stop ${stop.code}`}
           onClose={onClose}
-        />
+        >
+          <SaveStopButton
+            stop={{ kind: "stop", id: stop.id, name: stop.name, coords: stop.coords }}
+          />
+          <ShareButton view={{ kind: "stop", id: stop.id }} title={stop.name} />
+        </Header>
         <div className="space-y-3 p-3.5">
           <div className="flex flex-wrap gap-1">
             {stop.routes.slice(0, 12).map((route) => (

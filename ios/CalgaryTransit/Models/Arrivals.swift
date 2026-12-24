@@ -125,8 +125,8 @@ struct StationArrivalsResponse: Decodable {
 }
 
 /// What the sheet navigates to when a stop or station is chosen.
-struct StopRef: Hashable, Identifiable {
-    enum Kind: Hashable {
+struct StopRef: Hashable, Identifiable, Codable {
+    enum Kind: Hashable, Codable {
         case stop(id: String)
         case station(name: String, line: String?)
     }

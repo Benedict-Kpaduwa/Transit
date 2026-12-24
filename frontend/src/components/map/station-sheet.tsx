@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Navigation, X } from "lucide-react";
+import { SaveStopButton, ShareButton } from "@/components/shared/small-actions";
 import DepartureRow from "@/components/departure-row";
 import { useStationArrivals } from "@/hooks/queries";
 import { prefersReducedMotion, useSheetDrag } from "@/hooks/useSheetDrag";
@@ -62,12 +63,12 @@ export default function StationSheet({
               : "none",
           touchAction: isMobile ? "none" : undefined,
         }}
-        className="rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 text-white shadow-2xl backdrop-blur-xl"
+        className="dark rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 text-white shadow-2xl backdrop-blur-xl"
       >
         {isMobile && (
           <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-zinc-700" aria-hidden />
         )}
-        <div className="flex items-start gap-2">
+        <div className="flex items-start gap-1">
           <div className="flex-1">
             <h2 className="text-lg font-semibold leading-tight">{shown.name}</h2>
             <div className="mt-1.5 flex gap-1.5">
@@ -82,6 +83,15 @@ export default function StationSheet({
               ))}
             </div>
           </div>
+          <SaveStopButton
+            stop={{ kind: "station", id: shown.name, name: shown.name, coords: shown.coords }}
+            className="-my-1 text-zinc-300"
+          />
+          <ShareButton
+            view={{ kind: "station", name: shown.name }}
+            title={shown.name}
+            className="-my-1 text-zinc-300"
+          />
           <button
             onClick={onClose}
             className="-m-1 rounded-full p-2 text-zinc-400 hover:bg-zinc-800"

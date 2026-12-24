@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
+  Accessibility,
+  Briefcase,
   Bus,
   Car,
   Clock,
@@ -11,9 +13,11 @@ import {
   CornerUpRight,
   Flag,
   Footprints,
+  Home,
   Loader2,
   LocateFixed,
   MapPin,
+  Star,
   Train,
   X,
 } from "lucide-react";
@@ -23,7 +27,9 @@ import { useDebounce } from "@/hooks/useDebounce";
 import type { Planner, TimeMode, TravelMode, TripEnd } from "@/hooks/useTripPlanner";
 import { formatClock, formatDelay, formatDistance, formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import PunctualityNote from "@/components/punctuality-note";
 import { useMapStore } from "@/stores/useMapStore";
+import { useSavedStore } from "@/stores/useSavedStore";
 import type { LngLat } from "@/types";
 
 /* ---- Where from, where to ----------------------------------------- */
@@ -51,6 +57,18 @@ function PlaceField({
   const searching = focused && !end.coords;
   const { data: results, isFetching, isError } = useGeocode(query, searching);
   const showList = searching && end.text.trim().length >= 2;
+  const { home, work, stops } = useSavedStore();
+  const saved = [
+    ...(home ? [{ ...home, name: "Home", detail: home.name, icon: Home }] : []),
+    ...(work ? [{ ...work, name: "Work", detail: work.name, icon: Briefcase }] : []),
+    ...stops.map((s) => ({
+      name: s.name,
+      coordinates: s.coords,
+      detail: s.kind === "station" ? "Saved station" : "Saved stop",
+      icon: Star,
+    })),
+  ];
+  const showSaved = searching && !end.text.trim() && saved.length > 0;
 
   return (
     <div className="relative">
@@ -60,7 +78,7 @@ function PlaceField({
           type="text"
           role="combobox"
           aria-label={label}
-          aria-expanded={showList}
+          aria-expanded={showList || showSaved}
           aria-controls={listId}
           autoComplete="off"
           value={end.text}
@@ -104,6 +122,35 @@ function PlaceField({
           )
         )}
       </div>
+
+      {showSaved && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label="Saved places"
+          className="absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 shadow-xl"
+        >
+          {saved.map(({ name, detail, coordinates: [lng, lat], icon: Icon }, i) => (
+            <button
+              key={i}
+              type="button"
+              role="option"
+              aria-selected={false}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onChange({ text: name, coords: { lng, lat } });
+              }}
+              className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-zinc-800"
+            >
+              <Icon className="size-4 shrink-0 text-amber-400" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-white">{name}</span>
+                <span className="block truncate text-xs text-zinc-400">{detail}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {showList && (
         <div
@@ -170,6 +217,7 @@ function toInputValue(date: Date): string {
 }
 
 export function TripForm({ planner }: { planner: Planner }) {
+  const { stepFree, setStepFree } = useSavedStore();
   return (
     <div className="space-y-2">
       <div className="relative space-y-2 pr-10">
@@ -222,6 +270,20 @@ export function TripForm({ planner }: { planner: Planner }) {
             className="min-w-0 flex-1 rounded-lg bg-zinc-800/70 px-2 py-1 text-xs text-zinc-200 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-blue-500/60"
           />
         )}
+        <label
+          className={cn(
+            "ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium focus-within:ring-2 focus-within:ring-blue-500/60",
+            stepFree ? "bg-blue-600 text-white" : "bg-zinc-800/70 text-zinc-300"
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={stepFree}
+            onChange={(e) => setStepFree(e.target.checked)}
+            className="sr-only"
+          />
+          <Accessibility className="size-3.5" /> Step-free
+        </label>
       </div>
     </div>
   );
@@ -250,8 +312,18 @@ function Chip({ chip }: { chip: ModeChip }) {
   );
 }
 
+/** Whether every vehicle and stop of a trip is accessible, as far as is known. */
+function stepFreeStatus(route: TripRoute): boolean | null {
+  const flags = route.segments.filter((s) => s.type === "transit").map((s) => s.step_free);
+  if (!flags.length) return null;
+  if (flags.includes(false)) return false;
+  return flags.every((f) => f === true) ? true : null;
+}
+
 function RouteSummary({ route }: { route: TripRoute }) {
   const { summary } = route;
+  const wanted = useSavedStore((s) => s.stepFree);
+  const stepFree = stepFreeStatus(route);
   return (
     <>
       <div className="flex items-start justify-between gap-3">
@@ -287,7 +359,22 @@ function RouteSummary({ route }: { route: TripRoute }) {
             <span className="size-1.5 rounded-full bg-green-400" /> Live
           </span>
         )}
+        {summary.transit_line && stepFree && (
+          <span
+            className="ml-1 flex items-center gap-1 text-[11px] font-medium text-blue-300"
+            title="Every vehicle and stop on this trip is listed as accessible"
+          >
+            <Accessibility className="size-3.5" /> Step-free
+          </span>
+        )}
       </div>
+      {wanted && summary.transit_line && !stepFree && (
+        <p className="mt-1.5 text-[11px] text-amber-300">
+          {stepFree === false
+            ? "Part of this trip isn't step-free"
+            : "Step-free access isn't confirmed for this trip"}
+        </p>
+      )}
     </>
   );
 }
@@ -475,6 +562,10 @@ function RideDetails({ segment }: { segment: TripSegment }) {
           Live: {formatDelay(segment.delay_seconds ?? 0).toLowerCase()}
         </p>
       )}
+      <PunctualityNote route={segment.route_short_name} className="mt-0.5 text-xs text-zinc-400" />
+      {segment.step_free === false && (
+        <p className="mt-0.5 text-xs text-amber-300">Not step-free</p>
+      )}
       {segment.later_departures?.length ? (
         <p className="mt-0.5 text-xs text-zinc-500">
           Then at {segment.later_departures.map(formatClock).join(", ")}
@@ -516,10 +607,17 @@ function RideDetails({ segment }: { segment: TripSegment }) {
   );
 }
 
-export function TripSteps({ planner }: { planner: Planner }) {
+export function TripSteps({
+  route,
+  destination,
+  currentLeg,
+}: {
+  route: TripRoute;
+  destination: string;
+  /** Set while being guided: earlier legs are dimmed, this one marked. */
+  currentLeg?: number;
+}) {
   const focus = useFocusMap();
-  const { route, destination } = planner;
-  if (!route) return null;
   const { segments, summary } = route;
 
   return (
@@ -537,7 +635,14 @@ export function TripSteps({ planner }: { planner: Planner }) {
               ? next.departure_time - segment.arrival_time
               : 0;
           return (
-            <li key={i} className="flex gap-3">
+            <li
+              key={i}
+              aria-current={i === currentLeg ? "step" : undefined}
+              className={cn(
+                "flex gap-3",
+                currentLeg !== undefined && i < currentLeg && "opacity-45"
+              )}
+            >
               <div className="flex flex-col items-center">
                 <button
                   onClick={() => focus(segment.from.coordinates)}
@@ -588,7 +693,7 @@ export function TripSteps({ planner }: { planner: Planner }) {
             <Flag className="size-4" />
           </span>
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
-            Arrive at {destination.text}
+            Arrive at {destination}
           </p>
           {time(summary.arrive_at)}
         </li>

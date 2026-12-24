@@ -25,7 +25,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
       <button
         onClick={() => locate()}
         disabled={isLocating}
-        className="flex w-full items-center gap-2 px-3 py-3 text-left text-xs text-zinc-500 hover:bg-zinc-500/10"
+        className="flex w-full items-center gap-2 px-3 py-3 text-left text-xs text-zinc-600 dark:text-zinc-400 hover:bg-zinc-500/10"
       >
         {isLocating ? (
           <Loader2 className="size-3.5 animate-spin" />
@@ -37,11 +37,11 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
     );
   }
   if (isLoading) {
-    return <Loader2 className="mx-auto my-4 size-4 animate-spin text-zinc-500" />;
+    return <Loader2 className="mx-auto my-4 size-4 animate-spin text-zinc-600 dark:text-zinc-400" />;
   }
   if (!stops?.length) {
     return (
-      <p className="px-3 py-3 text-xs text-zinc-500">
+      <p className="px-3 py-3 text-xs text-zinc-600 dark:text-zinc-400">
         {isError
           ? "Couldn't load departures"
           : `No ${vehicleType === "CTrain" ? "stations" : "bus stops"} within ${formatDistance(SEARCH[vehicleType].radius)}`}
@@ -54,9 +54,9 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
       {stops.map(({ stop, arrivals }) => (
         <div key={stop.stop_id} className="px-2 py-2">
           <div className="mb-1 flex items-center gap-1.5 px-2 text-xs">
-            <MapPin className="size-3 shrink-0 text-zinc-500" />
+            <MapPin className="size-3 shrink-0 text-zinc-600 dark:text-zinc-400" />
             <span className="min-w-0 flex-1 truncate font-medium">{stop.stop_name}</span>
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
               {formatDistance(stop.distance_meters)}
             </span>
           </div>
@@ -68,7 +68,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
             />
           ))}
           {!arrivals.length && (
-            <p className="px-2 text-[11px] text-zinc-500">No departures soon</p>
+            <p className="px-2 text-[11px] text-zinc-600 dark:text-zinc-400">No departures soon</p>
           )}
         </div>
       ))}
