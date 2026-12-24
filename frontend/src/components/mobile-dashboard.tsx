@@ -3,6 +3,7 @@ import { Train, Bus, MapPin, Navigation, Radio } from "lucide-react";
 import { useMapStore } from "@/stores/useMapStore";
 import { cn } from "@/lib/utils";
 import MapSearch from "@/components/map/map-search";
+import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
 
 export function MobileDashboard() {
@@ -17,7 +18,7 @@ export function MobileDashboard() {
   } = useMapStore();
 
   return (
-    <div className="flex flex-col min-h-dvh bg-zinc-950 text-white pb-safe-10 overflow-x-hidden">
+    <div className="dark flex flex-col min-h-dvh bg-zinc-950 text-white pb-safe-10 overflow-x-hidden">
       {/* Header / Search */}
       <div
         className="sticky top-0 z-20 scroll-edge-bottom bg-zinc-950/80 backdrop-blur-xl p-5 pt-safe-4"
@@ -83,6 +84,14 @@ export function MobileDashboard() {
            </button>
         </section>
 
+        <section>
+          <h2 className="mb-4 px-1 text-sm font-black uppercase tracking-widest text-zinc-500">
+            Saved
+          </h2>
+          <div className="overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900 p-2">
+            <SavedPanel />
+          </div>
+        </section>
         <section>
           <h2 className="mb-4 px-1 text-sm font-black uppercase tracking-widest text-zinc-500">
             Nearby CTrains

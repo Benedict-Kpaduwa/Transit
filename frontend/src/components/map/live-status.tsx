@@ -26,7 +26,7 @@ export function LiveStatus({
       `${trains.data.filter((t) => t.line === "Red").length} Red, ${
         trains.data.filter((t) => t.line === "Blue").length
       } Blue`,
-    showLiveBuses && buses.data && `${buses.data.length} buses`,
+    showLiveBuses && buses.data && `${buses.data.length} ${buses.data.length === 1 ? "bus" : "buses"}`,
   ].filter(Boolean);
 
   return (

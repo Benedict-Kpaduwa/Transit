@@ -26,6 +26,15 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// While a trip is being followed, keep fixes coming with the phone in a
+    /// pocket. iOS shows its location indicator for as long as this lasts.
+    func followTrip(_ following: Bool) {
+        manager.distanceFilter = following ? kCLDistanceFilterNone : 10
+        manager.pausesLocationUpdatesAutomatically = !following
+        manager.allowsBackgroundLocationUpdates = following
+        if following { start() }
+    }
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         status = manager.authorizationStatus
         if isAuthorized { manager.startUpdatingLocation() }

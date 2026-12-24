@@ -94,4 +94,10 @@ docker compose --env-file .compose.env logs -f app
 docker compose --env-file .compose.env ps
 ```
 
+**History.** Punctuality data is in the `app_data` Docker volume, which survives deployments but not the loss of the instance. Nothing else is stored.
+
+**Alerts.** `.github/workflows/uptime.yml` checks the site every 15 minutes. It fails, and GitHub emails you, when the site is down, the schedule has expired, live times are over 10 minutes old, or browsers reported more than 20 crashes in an hour. GitHub pauses scheduled workflows after 60 days without a commit, and can run them late.
+
+**Browser crashes** are logged by the app container: `docker compose --env-file .compose.env logs app | grep transit.client`.
+
 Rollback: re-run `bash /opt/calgary-transit/deploy.sh <ecr-uri>:<previous-sha>`.

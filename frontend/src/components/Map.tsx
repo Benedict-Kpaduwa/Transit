@@ -19,6 +19,8 @@ import TripSheet from "@/components/trip/trip-sheet";
 import { useBusStops } from "@/hooks/queries";
 import { useFollowVehicle } from "@/hooks/useFollowVehicle";
 import { useMapVehicles } from "@/hooks/useMapVehicles";
+import { useTripGuidance } from "@/hooks/useTripGuidance";
+import { useWriteLink } from "@/hooks/useSharedLink";
 import { useTripPlanner } from "@/hooks/useTripPlanner";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -87,6 +89,8 @@ export default function Map({ stations, tracks }: MapProps) {
     showTrainLines,
     selectedStation,
     setSelectedStation,
+    selectedStop,
+    setSelectedStop,
     trackedVehicle,
     setTrackedVehicle,
     searchResult,
@@ -100,9 +104,8 @@ export default function Map({ stations, tracks }: MapProps) {
   const { data: busStops } = useBusStops(showBusStops);
   const location = useUserLocation();
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
-  const [selectedStop, setSelectedStop] = useState<BusStop | null>(null);
   const [routeShape, setRouteShape] = useState<RouteShape | null>(null);
-  const [tripSegments, setTripSegments] = useState<TripSegment[] | null>(null);
+  const [plannedSegments, setPlannedSegments] = useState<TripSegment[] | null>(null);
 
   /* ---- the map itself -------------------------------------------- */
 
@@ -164,10 +167,6 @@ export default function Map({ stations, tracks }: MapProps) {
     if (ready) layers.drawRouteShape(ready, routeShape);
   }, [ready, styleEpoch, routeShape]);
 
-  useEffect(() => {
-    if (ready) layers.drawTrip(ready, tripSegments);
-  }, [ready, styleEpoch, tripSegments]);
-
   const visibleStops = (showBusStops && busStops) || NO_STOPS;
   useEffect(() => {
     if (ready) layers.drawBusStops(ready, visibleStops);
@@ -214,12 +213,12 @@ export default function Map({ stations, tracks }: MapProps) {
       map.off("click", onClick);
       map.off("mousemove", onMove);
     };
-  }, [map]);
+  }, [map, setSelectedStop]);
 
   const selectVehicle = useCallback((id: string) => {
     setSelectedStop(null);
     setSelectedVehicleId(id);
-  }, []);
+  }, [setSelectedStop]);
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
 
   /* ---- stations ----------------------------------------------------- */
@@ -257,6 +256,13 @@ export default function Map({ stations, tracks }: MapProps) {
     }
   }, [map, selectedStation, isMobile]);
 
+  useEffect(() => {
+    if (!map || !selectedStop) return;
+    // Clicked on the map, it's already in view; opened from elsewhere, it isn't.
+    if (map.getZoom() >= 13 && map.getBounds()?.contains(selectedStop.coords)) return;
+    map.flyTo({ center: selectedStop.coords, zoom: 16, pitch: 50, ...CAMERA });
+  }, [map, selectedStop]);
+
   /* ---- you are here -------------------------------------------------- */
 
   useEffect(() => {
@@ -273,7 +279,21 @@ export default function Map({ stations, tracks }: MapProps) {
 
   /* ---- trips ---------------------------------------------------------- */
 
-  const planner = useTripPlanner(setTripSegments);
+  const planner = useTripPlanner(setPlannedSegments);
+  const guide = useTripGuidance();
+  // A trip under way stays on the map whatever is being planned next.
+  const tripSegments = guide.trip?.route.segments ?? plannedSegments;
+  useEffect(() => {
+    if (ready) layers.drawTrip(ready, tripSegments);
+  }, [ready, styleEpoch, tripSegments]);
+
+  useWriteLink(
+    selectedStation
+      ? { kind: "station", name: selectedStation.name }
+      : selectedStop
+        ? { kind: "stop", id: selectedStop.id }
+        : planner.shared
+  );
 
   const ends = useMemo(
     () =>
@@ -353,7 +373,15 @@ export default function Map({ stations, tracks }: MapProps) {
             {ready && (
               // Without WebGL support for the models, the 2D markers remain.
               <ErrorBoundary fallback={null}>
-                <Vehicle3D map={map} styleEpoch={styleEpoch} vehicles={vehicles} />
+                <Vehicle3D
+                  map={map}
+                  styleEpoch={styleEpoch}
+                  vehicles={vehicles}
+                  darkMap={
+                    baseMap === "satellite" ||
+                    (baseMap === "default" && resolvedTheme === "dark")
+                  }
+                />
               </ErrorBoundary>
             )}
 
@@ -384,7 +412,11 @@ export default function Map({ stations, tracks }: MapProps) {
               </>
             )}
 
-            {isMobile ? <TripSheet planner={planner} /> : <TripPlanner planner={planner} />}
+            {isMobile ? (
+              <TripSheet planner={planner} guide={guide} />
+            ) : (
+              <TripPlanner planner={planner} guide={guide} />
+            )}
             <MapStyles />
             <MapControls
               onReset={resetView}

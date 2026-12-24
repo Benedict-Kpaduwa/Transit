@@ -14,8 +14,18 @@
  *   update mid-flight redirects the vehicle instead of snapping it.
  * - Bearing follows the direction of travel when the feed omits it, and
  *   always rotates along the shortest arc.
+ * - A vehicle with a known track moves along it, round the curves, instead of
+ *   cutting across in a straight line.
  * - Teleports (vehicle reassigned across the city) snap instead of gliding.
  */
+
+import { headingBetween, type TrackPath } from "@/lib/track-path";
+
+/** Where a vehicle is on its track, in metres from the start. */
+export interface TrackPosition {
+  path: TrackPath;
+  distance: number;
+}
 
 export interface VehicleTarget {
   id: string;
@@ -23,6 +33,7 @@ export interface VehicleTarget {
   lat: number;
   /** Degrees clockwise from north; null or omitted when unknown. */
   bearing?: number | null;
+  track?: TrackPosition;
 }
 
 export interface AnimatedPosition {
@@ -30,6 +41,7 @@ export interface AnimatedPosition {
   lat: number;
   /** Null until the feed reports one or the vehicle has moved. */
   bearing: number | null;
+  track?: TrackPosition;
 }
 
 interface AnimState {
@@ -39,6 +51,10 @@ interface AnimState {
   targetLng: number;
   targetLat: number;
   targetBearing: number | null;
+  /** Set when the whole segment runs along one track. */
+  path?: TrackPath;
+  startDistance: number;
+  targetDistance: number;
   startTime: number;
   duration: number;
   /** When the target was last changed — used to measure the feed's real cadence. */
@@ -62,17 +78,6 @@ function shortestBearingDelta(from: number, to: number): number {
   if (diff > 180) diff -= 360;
   if (diff < -180) diff += 360;
   return diff;
-}
-
-function headingFromMovement(
-  fromLng: number,
-  fromLat: number,
-  toLng: number,
-  toLat: number
-): number {
-  const dLng = (toLng - fromLng) * Math.cos((fromLat * Math.PI) / 180);
-  const dLat = toLat - fromLat;
-  return normalizeBearing((Math.atan2(dLng, dLat) * 180) / Math.PI);
 }
 
 class VehicleAnimator {
@@ -108,18 +113,7 @@ class VehicleAnimator {
 
       if (!existing) {
         // New vehicle: appear in place, no animation.
-        const bearing = reportedBearing;
-        this.anims.set(t.id, {
-          startLng: t.lng,
-          startLat: t.lat,
-          startBearing: bearing,
-          targetLng: t.lng,
-          targetLat: t.lat,
-          targetBearing: bearing,
-          startTime: now,
-          duration: 0,
-          lastTargetTime: now,
-        });
+        this.anims.set(t.id, this.parked(t, reportedBearing, now));
         continue;
       }
 
@@ -131,24 +125,15 @@ class VehicleAnimator {
         (existing.targetBearing === null ||
           Math.abs(shortestBearingDelta(existing.targetBearing, reportedBearing)) > 0.5);
 
-      if (!moved && !bearingChanged) continue;
+      // Its track may load after the vehicle does.
+      const newTrack = t.track?.path !== existing.path;
+      if (!moved && !bearingChanged && !newTrack) continue;
 
       const current = this.interpolate(existing, now);
 
       // Teleport guard: don't glide across the city.
       if (Math.abs(dLng) > SNAP_DISTANCE_DEG || Math.abs(dLat) > SNAP_DISTANCE_DEG) {
-        const bearing = reportedBearing ?? current.bearing;
-        this.anims.set(t.id, {
-          startLng: t.lng,
-          startLat: t.lat,
-          startBearing: bearing,
-          targetLng: t.lng,
-          targetLat: t.lat,
-          targetBearing: bearing,
-          startTime: now,
-          duration: 0,
-          lastTargetTime: now,
-        });
+        this.anims.set(t.id, this.parked(t, reportedBearing ?? current.bearing, now));
         continue;
       }
 
@@ -163,7 +148,7 @@ class VehicleAnimator {
       let targetBearing = reportedBearing;
       if (targetBearing === null) {
         targetBearing = moved
-          ? headingFromMovement(current.lng, current.lat, t.lng, t.lat)
+          ? headingBetween(current, t)
           : current.bearing;
       }
 
@@ -174,6 +159,12 @@ class VehicleAnimator {
         targetLng: t.lng,
         targetLat: t.lat,
         targetBearing,
+        path: t.track?.path,
+        startDistance:
+          current.track && current.track.path === t.track?.path
+            ? current.track.distance
+            : (t.track?.distance ?? 0),
+        targetDistance: t.track?.distance ?? 0,
         startTime: now,
         duration,
         lastTargetTime: now,
@@ -214,7 +205,36 @@ class VehicleAnimator {
     }
   }
 
+  private parked(t: VehicleTarget, bearing: number | null, now: number): AnimState {
+    const distance = t.track?.distance ?? 0;
+    return {
+      startLng: t.lng,
+      startLat: t.lat,
+      startBearing: bearing,
+      targetLng: t.lng,
+      targetLat: t.lat,
+      targetBearing: bearing,
+      path: t.track?.path,
+      startDistance: distance,
+      targetDistance: distance,
+      startTime: now,
+      duration: 0,
+      lastTargetTime: now,
+    };
+  }
+
   private interpolate(anim: AnimState, now: number): AnimatedPosition {
+    if (anim.path) {
+      const { path, startDistance, targetDistance } = anim;
+      const progress =
+        anim.duration > 0 ? Math.min((now - anim.startTime) / anim.duration, 1) : 1;
+      const distance = startDistance + (targetDistance - startDistance) * progress;
+      return {
+        ...path.at(distance),
+        bearing: path.heading(distance),
+        track: { path, distance },
+      };
+    }
     if (anim.duration <= 0) {
       return { lng: anim.targetLng, lat: anim.targetLat, bearing: anim.targetBearing };
     }

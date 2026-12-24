@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import * as api from "@/services/api";
+import type { TrackPath } from "@/lib/track-path";
 import type { Coords, TripTime } from "@/services/api";
 
 const MINUTE = 60_000;
@@ -29,6 +30,21 @@ export const useCTrains = (enabled: boolean) =>
 export const useBuses = (enabled: boolean) =>
   useQuery({ queryKey: ["buses"], queryFn: api.getBuses, enabled, ...LIVE });
 
+const collectShapes = (results: UseQueryResult<TrackPath>[]) =>
+  results.map((r) => r.data);
+
+/** The tracks trains are running on: a handful, and they never change. */
+export const useShapes = (ids: string[]) =>
+  useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["shape", id],
+      queryFn: () => api.getShape(id),
+      staleTime: Infinity,
+      structuralSharing: false,
+    })),
+    combine: collectShapes,
+  });
+
 export const useAlerts = () =>
   useQuery({
     queryKey: ["alerts"],
@@ -44,7 +60,9 @@ export const useNearbyArrivals = (
   options: Parameters<typeof api.getNearbyArrivals>[2]
 ) =>
   useQuery({
-    queryKey: ["nearby-arrivals", location?.lat, location?.lng, options],
+    // To about 100 m, so walking doesn't mean a request per step.
+    queryKey: ["nearby-arrivals", location?.lat.toFixed(3), location?.lng.toFixed(3), options],
+    placeholderData: keepPreviousData,
     queryFn: () => api.getNearbyArrivals(location!.lat, location!.lng, options),
     enabled: !!location,
     ...BOARD,
@@ -58,11 +76,31 @@ export const useStationArrivals = (name: string | null) =>
     ...BOARD,
   });
 
-export const useStopArrivals = (stopId: string) =>
+export const useStopArrivals = (stopId: string | null) =>
   useQuery({
     queryKey: ["stop-arrivals", stopId],
-    queryFn: () => api.getStopArrivals(stopId),
+    queryFn: () => api.getStopArrivals(stopId!),
+    enabled: !!stopId,
     ...BOARD,
+  });
+
+export const useReliability = () =>
+  useQuery({ queryKey: ["reliability"], queryFn: api.getReliability, staleTime: HOUR });
+
+const collectTrips = (results: UseQueryResult<api.LiveTrip>[]) => results.map((r) => r.data);
+
+/** The vehicles a trip depends on, refreshed as often as the city's feed. */
+export const useLiveTrips = (trips: Array<{ id: string; near: number }>) =>
+  useQueries({
+    queries: trips.map(({ id, near }) => ({
+      queryKey: ["live-trip", id, near],
+      queryFn: () => api.getLiveTrip(id, near),
+      refetchInterval: 10_000,
+      // Guidance matters most with the phone locked or in another app.
+      refetchIntervalInBackground: true,
+      retry: 1,
+    })),
+    combine: collectTrips,
   });
 
 export const useGeocode = (query: string, enabled: boolean) => {

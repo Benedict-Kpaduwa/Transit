@@ -27,7 +27,7 @@ struct GeoProperties: Decodable {
     }
 }
 
-struct GeoGeometry: Decodable {
+struct GeoGeometry: Codable {
     enum Shape {
         case point([Double])
         case line([[Double]])
@@ -51,6 +51,18 @@ struct GeoGeometry: Decodable {
         default:
             shape = nil
         }
+    }
+
+    init(line: [CLLocationCoordinate2D]) {
+        shape = .line(line.map { [$0.longitude, $0.latitude] })
+    }
+
+    /// Only lines are ever written: the path of a trip under way.
+    func encode(to encoder: Encoder) throws {
+        guard case .line(let points) = shape else { return }
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode("LineString", forKey: .type)
+        try c.encode(points, forKey: .coordinates)
     }
 
     /// Every line this geometry draws, as map coordinates (GeoJSON is [lng, lat]).

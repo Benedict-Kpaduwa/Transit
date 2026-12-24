@@ -39,10 +39,10 @@ export function formatArrival(minutesAway: number): string {
 }
 
 export function arrivalColor(minutesAway: number): string {
-  if (minutesAway <= 2) return "text-red-500";
-  if (minutesAway <= 5) return "text-orange-500";
-  if (minutesAway <= 10) return "text-yellow-500";
-  return "text-green-500";
+  if (minutesAway <= 2) return "text-red-700 dark:text-red-400";
+  if (minutesAway <= 5) return "text-orange-700 dark:text-orange-400";
+  if (minutesAway <= 10) return "text-yellow-800 dark:text-yellow-400";
+  return "text-green-800 dark:text-green-400";
 }
 
 /** The public name of a route: "Red", "MAX Orange" or "9". */

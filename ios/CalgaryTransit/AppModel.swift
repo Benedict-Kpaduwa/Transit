@@ -2,7 +2,7 @@ import SwiftUI
 import MapKit
 import Observation
 
-struct PlaceRef: Hashable {
+struct PlaceRef: Hashable, Codable {
     let name: String
     let subtitle: String
     let latitude: Double
@@ -31,6 +31,7 @@ enum SheetRoute: Hashable {
     case stop(StopRef)
     case place(PlaceRef)
     case planner
+    case guide
 }
 
 enum TravelMode: String, CaseIterable, Identifiable {
@@ -51,7 +52,17 @@ final class AppModel {
     static let calgaryCenter = CLLocationCoordinate2D(latitude: 51.0447, longitude: -114.0708)
 
     let api = APIClient.shared
-    let location = LocationManager()
+    let location: LocationManager
+    let guide: TripGuide
+    let saved = SavedStore()
+
+    /// Service alerts in effect, across every route.
+    var alerts: [ServiceAlert] = []
+
+    init() {
+        location = LocationManager()
+        guide = TripGuide(location: location)
+    }
 
     // Map data
     var stations: [Station] = []
@@ -96,12 +107,17 @@ final class AppModel {
         tripRoutes.indices.contains(selectedTripIndex) ? tripRoutes[selectedTripIndex] : nil
     }
 
-    var hasRouteOnMap: Bool { selectedTrip != nil || appleRoute != nil }
+    /// The trip drawn on the map: the one being looked at, or else the one under way.
+    var shownTrip: TripRoute? { selectedTrip ?? guide.route }
+
+    var hasRouteOnMap: Bool { shownTrip != nil || appleRoute != nil }
 
     // MARK: Loading
 
     func start() async {
         location.start()
+        guide.resume()
+        if guide.isActive { openGuide() }
         async let s: Void = loadStatic()
         async let n: Void = refreshNearby(force: true)
         _ = await (s, n)
@@ -125,6 +141,17 @@ final class AppModel {
             if let t = try? await api.ctrains() { ctrains = t }
             if showBuses, let b = try? await api.buses() { buses = b }
             try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    func pollAlerts() async {
+        while !Task.isCancelled {
+            if let found = try? await api.alerts() {
+                alerts = found
+                // They are on the home screen now, so don't notify about them later.
+                _ = saved.takeNew(found)
+            }
+            try? await Task.sleep(for: .seconds(120))
         }
     }
 
@@ -198,10 +225,37 @@ final class AppModel {
         camera = .camera(MapCamera(centerCoordinate: place.coordinate, distance: 2500))
     }
 
-    func startDirections(to place: PlaceRef) {
+    func openGuide() {
+        path = [.guide]
+        sheetDetent = .medium
+        if let route = guide.route { fit(route.coordinates) }
+    }
+
+    func startTrip() {
+        guard let selectedTrip, let destination else { return }
+        guide.start(selectedTrip, to: destination)
+        openGuide()
+    }
+
+    func endTrip() {
+        guide.stop()
+        goHome()
+    }
+
+    /// Plan again from where they are now.
+    func replan() {
+        guard let destination = guide.destination else { return }
+        let from = guide.hasLocation ? nil : guide.fallbackOrigin
+        guide.stop()
+        mode = .transit
+        path = []
+        startDirections(to: destination, from: from)
+    }
+
+    func startDirections(to place: PlaceRef, from start: PlaceRef? = nil) {
         destination = place
         pin = place
-        origin = nil
+        origin = start
         clearRoute()
         if path.last != .planner { path.append(.planner) }
         sheetDetent = .medium
@@ -226,24 +280,27 @@ final class AppModel {
 
     // MARK: Trip planning
 
-    private var originCoordinate: CLLocationCoordinate2D {
-        origin?.coordinate ?? location.location?.coordinate ?? Self.calgaryCenter
+    private var originCoordinate: CLLocationCoordinate2D? {
+        origin?.coordinate ?? location.location?.coordinate
     }
 
     func plan() async {
         guard let destination else { return }
-        planning = true
         planError = nil
         clearRouteKeepingError()
+        guard let from = originCoordinate else {
+            planError = "Your location isn't available. Choose a starting point."
+            return
+        }
+        planning = true
         defer { planning = false }
 
-        let from = originCoordinate
         let to = destination.coordinate
 
         switch mode {
         case .transit:
             do {
-                let response = try await api.planTrip(from: from, to: to)
+                let response = try await api.planTrip(from: from, to: to, stepFree: saved.stepFree)
                 guard !Task.isCancelled else { return }
                 if response.success, !response.routes.isEmpty {
                     tripRoutes = response.routes

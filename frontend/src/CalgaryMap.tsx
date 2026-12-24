@@ -3,9 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import Map from "@/components/Map";
 import { RefreshCw, ArrowLeft, Navigation } from "lucide-react";
 import SplashScreen from "@/components/shared/splash-screen";
+import OfflineScreen from "@/components/shared/offline-screen";
 import ErrorScreen from "@/components/shared/error-screen";
 import { useStations, useTracks } from "@/hooks/queries";
 import { useInitialLocation } from "@/hooks/useUserLocation";
+import { useOpenLink } from "@/hooks/useSharedLink";
+import { useOfflineTimetables, useRouteAlerts } from "@/hooks/useSavedThings";
+import { useSavedStore } from "@/stores/useSavedStore";
 import { useMapStore } from "@/stores/useMapStore";
 import { MobileHome } from "@/components/mobile-home";
 import MapSearch from "@/components/map/map-search";
@@ -28,17 +32,22 @@ const CalgaryMap = () => {
   const { data: stations, error } = stationsQuery;
   const {
     selectedStation,
+    selectedStop,
     trackedVehicle,
     mobileView,
     setMobileView,
     resetMap,
   } = useMapStore();
   useInitialLocation();
+  const hasSavedStops = useSavedStore((s) => s.stops.length > 0);
+  useOpenLink();
+  useOfflineTimetables();
+  useRouteAlerts();
 
   // Following a train or opening a station from the home screen shows the map.
   useEffect(() => {
-    if (selectedStation || trackedVehicle) setMobileView("map");
-  }, [selectedStation, trackedVehicle, setMobileView]);
+    if (selectedStation || selectedStop || trackedVehicle) setMobileView("map");
+  }, [selectedStation, selectedStop, trackedVehicle, setMobileView]);
 
   const uniqueStations = useMemo(() => {
     const { red = [], blue = [] } = stations ?? {};
@@ -57,6 +66,7 @@ const CalgaryMap = () => {
   }
 
   if (error) {
+    if (hasSavedStops) return <OfflineScreen onRetry={refresh} retrying={isRefreshing} />;
     return (
       <ErrorScreen
         error={error.message}
@@ -160,7 +170,7 @@ const CalgaryMap = () => {
         )}
 
         <div className="absolute inset-0">
-<Map stations={uniqueStations} tracks={tracksQuery.data ?? NO_TRACKS} />
+          <Map stations={uniqueStations} tracks={tracksQuery.data ?? NO_TRACKS} />
         </div>
       </div>
     </div>

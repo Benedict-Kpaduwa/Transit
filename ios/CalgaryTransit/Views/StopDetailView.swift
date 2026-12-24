@@ -9,6 +9,16 @@ struct StopDetailView: View {
     @State private var loading = true
     @State private var failed = false
 
+    /// The routes seen leaving here, for turning alerts on.
+    private var routes: [WatchedRoute] {
+        var seen = Set<String>()
+        return arrivals.compactMap { a in
+            guard let route = a.routeShortName, seen.insert(route).inserted else { return nil }
+            return WatchedRoute(route: route, name: a.isCTrain ? "\(a.badgeText) Line" : "Route \(route)")
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     var body: some View {
         List {
             Section {
@@ -31,6 +41,24 @@ struct StopDetailView: View {
                 }
                 ForEach(arrivals) { ArrivalRow(arrival: $0) }
             }
+
+            if !routes.isEmpty {
+                Section {
+                    ForEach(routes) { route in
+                        Toggle(route.name, isOn: Binding(
+                            get: { model.saved.isWatching(route.route) },
+                            set: { on in
+                                model.saved.toggle(route)
+                                if on { Task { await Notifier.askPermission() } }
+                            }
+                        ))
+                    }
+                } header: {
+                    Text("Disruption alerts")
+                } footer: {
+                    Text("iOS decides how often the app may check in the background, so an alert can arrive late.")
+                }
+            }
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -47,7 +75,12 @@ struct StopDetailView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { model.saved.toggle(ref) } label: {
+                    Image(systemName: model.saved.isSaved(ref) ? "star.fill" : "star")
+                }
+                .accessibilityLabel(model.saved.isSaved(ref) ? "Remove from saved stops" : "Save this stop")
+                if let url = WebLink.stop(ref) { ShareLink(item: url) }
                 Button("Close") { model.goHome() }
             }
         }

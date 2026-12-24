@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Map as MapboxMap } from "mapbox-gl";
-import type { Place, Station } from "@/types";
+import type { SharedView } from "@/lib/share-link";
+import type { BusStop, Place, Station } from "@/types";
 import type { Arrival, Coords } from "@/services/api";
 import type { LocationFeature } from "@/lib/mapbox/utils";
 
@@ -13,6 +14,10 @@ export interface TrackedVehicle {
   headsign: string;
   color: string;
 }
+
+/** Only the destination is needed; the rest falls back to "from here, now". */
+export type RequestedTrip = Pick<TripView, "to"> & Partial<TripView>;
+type TripView = Extract<SharedView, { kind: "trip" }>;
 
 const LAYERS_OFF = {
   showLiveBuses: false,
@@ -32,6 +37,8 @@ interface MapStore extends Record<LayerKey, boolean> {
 
   selectedStation: Station | null;
   setSelectedStation: (station: Station | null) => void;
+  selectedStop: BusStop | null;
+  setSelectedStop: (stop: BusStop | null) => void;
   userLocation: Coords | null;
   setUserLocation: (location: Coords | null) => void;
   trackedVehicle: TrackedVehicle | null;
@@ -40,12 +47,13 @@ interface MapStore extends Record<LayerKey, boolean> {
   searchResult: LocationFeature | null;
   setSearchResult: (location: LocationFeature | null) => void;
 
-  /** Trip planner: open state, and a destination handed over from the map. */
+  /** Trip planner: open state, and a trip handed over from the map or a link. */
   plannerOpen: boolean;
   setPlannerOpen: (open: boolean) => void;
-  requestedDestination: Place | null;
+  requestedTrip: RequestedTrip | null;
   getDirectionsTo: (place: Place) => void;
-  clearRequestedDestination: () => void;
+  openTrip: (trip: RequestedTrip) => void;
+  clearRequestedTrip: () => void;
 
   mobileView: "home" | "map";
   setMobileView: (view: "home" | "map") => void;
@@ -53,7 +61,7 @@ interface MapStore extends Record<LayerKey, boolean> {
   setMapInstance: (map: MapboxMap | null) => void;
 }
 
-export const useMapStore = create<MapStore>((set) => ({
+export const useMapStore = create<MapStore>((set, get) => ({
   ...LAYERS_OFF,
   toggleLayer: (layer, on) =>
     set((state) => ({ [layer]: on ?? !state[layer] })),
@@ -61,6 +69,7 @@ export const useMapStore = create<MapStore>((set) => ({
     set({
       ...LAYERS_OFF,
       selectedStation: null,
+      selectedStop: null,
       trackedVehicle: null,
       searchResult: null,
     }),
@@ -69,7 +78,11 @@ export const useMapStore = create<MapStore>((set) => ({
   setBaseMap: (baseMap) => set({ baseMap }),
 
   selectedStation: null,
-  setSelectedStation: (selectedStation) => set({ selectedStation }),
+  setSelectedStation: (selectedStation) =>
+    set(selectedStation ? { selectedStation, selectedStop: null } : { selectedStation }),
+  selectedStop: null,
+  setSelectedStop: (selectedStop) =>
+    set(selectedStop ? { selectedStop, selectedStation: null } : { selectedStop }),
   userLocation: null,
   setUserLocation: (userLocation) => set({ userLocation }),
   trackedVehicle: null,
@@ -77,6 +90,7 @@ export const useMapStore = create<MapStore>((set) => ({
   trackArrival: (arrival) =>
     set({
       selectedStation: null,
+      selectedStop: null,
       trackedVehicle: {
         tripId: arrival.trip_id,
         vehicleType: arrival.vehicle_type,
@@ -90,16 +104,18 @@ export const useMapStore = create<MapStore>((set) => ({
 
   plannerOpen: false,
   setPlannerOpen: (plannerOpen) => set({ plannerOpen }),
-  requestedDestination: null,
-  getDirectionsTo: (requestedDestination) =>
+  requestedTrip: null,
+  getDirectionsTo: (to) => get().openTrip({ to }),
+  openTrip: (requestedTrip) =>
     set({
-      requestedDestination,
+      requestedTrip,
       plannerOpen: true,
       mobileView: "map",
       selectedStation: null,
+      selectedStop: null,
       searchResult: null,
     }),
-  clearRequestedDestination: () => set({ requestedDestination: null }),
+  clearRequestedTrip: () => set({ requestedTrip: null }),
 
   mobileView: "home",
   setMobileView: (mobileView) => set({ mobileView }),

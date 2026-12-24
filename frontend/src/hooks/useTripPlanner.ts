@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDirections, useTripPlan } from "@/hooks/queries";
 import { useMapStore } from "@/stores/useMapStore";
+import { useSavedStore } from "@/stores/useSavedStore";
+import type { SharedView } from "@/lib/share-link";
+import type { Place } from "@/types";
 import type {
   Coords,
   GeocodingResult,
@@ -21,6 +24,15 @@ export interface TripEnd {
 }
 
 const EMPTY_END: TripEnd = { text: "", coords: null };
+const endAt = ({ name, coordinates: [lng, lat] }: Place): TripEnd => ({
+  text: name,
+  coords: { lng, lat },
+});
+const hereAt = (coords: Coords): TripEnd => ({
+  text: "Your location",
+  coords,
+  isCurrentLocation: true,
+});
 const NO_ROUTES: TripRoute[] = [];
 
 /** Drawn like a one-leg trip. */
@@ -51,7 +63,8 @@ function wholeWay(
  */
 export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void) {
   const store = useMapStore();
-  const { userLocation, requestedDestination, clearRequestedDestination } = store;
+  const { userLocation, requestedTrip, clearRequestedTrip } = store;
+  const stepFree = useSavedStore((s) => s.stepFree);
 
   const [origin, setOrigin] = useState<TripEnd>(EMPTY_END);
   const [destination, setDestination] = useState<TripEnd>(EMPTY_END);
@@ -60,31 +73,42 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
   const [time, setTime] = useState<Date | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showSteps, setShowSteps] = useState(false);
+  const [fromHere, setFromHere] = useState(false);
 
-  // "Get directions" pressed on a stop, station or search result. Adjusting
+  // "Get directions" pressed somewhere, or a shared trip opened. Adjusting
   // state during render is React's documented alternative to an effect here.
-  const [handled, setHandled] = useState(requestedDestination);
-  if (requestedDestination !== handled) {
-    setHandled(requestedDestination);
-    if (requestedDestination) {
-      const [lng, lat] = requestedDestination.coordinates;
-      setDestination({ text: requestedDestination.name, coords: { lng, lat } });
+  const [handled, setHandled] = useState<typeof requestedTrip>(null);
+  if (requestedTrip !== handled) {
+    setHandled(requestedTrip);
+    if (requestedTrip) {
+      const { from, to } = requestedTrip;
+      setDestination(endAt(to));
       setShowSteps(false);
       setSelectedId(null);
-      if (!origin.coords && userLocation) {
-        setOrigin({ text: "Your location", coords: userLocation, isCurrentLocation: true });
+      if (from) setOrigin(endAt(from));
+      if (requestedTrip.mode) setMode(requestedTrip.mode);
+      if (requestedTrip.timeMode) {
+        setTimeModeState(requestedTrip.timeMode);
+        setTime(requestedTrip.time ? new Date(requestedTrip.time * 1000) : null);
       }
+      // Directions are from here, unless a start was chosen or sent.
+      setFromHere(!from && !origin.coords);
     }
   }
+  // The browser may still be finding out where "here" is.
+  if (fromHere && userLocation && !origin.coords && !origin.text) {
+    setFromHere(false);
+    setOrigin(hereAt(userLocation));
+  }
   useEffect(() => {
-    if (requestedDestination) clearRequestedDestination();
-  }, [requestedDestination, clearRequestedDestination]);
+    if (requestedTrip) clearRequestedTrip();
+  }, [requestedTrip, clearRequestedTrip]);
 
   const when = useMemo((): TripTime => {
-    if (timeMode === "now" || !time) return {};
+    if (timeMode === "now" || !time) return { stepFree };
     const unix = Math.floor(time.getTime() / 1000);
-    return timeMode === "arrive" ? { arriveBy: unix } : { leaveTime: unix };
-  }, [timeMode, time]);
+    return timeMode === "arrive" ? { arriveBy: unix, stepFree } : { leaveTime: unix, stepFree };
+  }, [timeMode, time, stepFree]);
 
   const transit = useTripPlan(origin.coords, destination.coords, when);
   // Fetched up front so the tabs can compare all three.
@@ -111,6 +135,23 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     setSelectedId(null);
     setShowSteps(false);
   };
+
+  /** The trip as a link; the sender's own location stays private. */
+  const shared = useMemo((): SharedView | null => {
+    if (!destination.coords) return null;
+    const place = ({ text, coords }: TripEnd): Place => ({
+      name: text,
+      coordinates: [coords!.lng, coords!.lat],
+    });
+    return {
+      kind: "trip",
+      from: origin.coords && !origin.isCurrentLocation ? place(origin) : undefined,
+      to: place(destination),
+      mode,
+      timeMode,
+      time: time ? Math.floor(time.getTime() / 1000) : undefined,
+    };
+  }, [origin, destination, mode, timeMode, time]);
 
   const pick = (result: GeocodingResult): TripEnd => ({
     text: result.name,
@@ -143,11 +184,7 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     },
     useCurrentLocation: () => {
       if (userLocation) {
-        edit(setOrigin)({
-          text: "Your location",
-          coords: userLocation,
-          isCurrentLocation: true,
-        });
+        edit(setOrigin)(hereAt(userLocation));
       }
     },
     hasEnds: !!origin.coords && !!destination.coords,
@@ -173,6 +210,17 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     showSteps,
     closeSteps: () => setShowSteps(false),
     segments,
+    shared,
+    /** Plan again from where the rider is now, leaving straight away. */
+    replanFrom: (location: Coords, to: Place) => {
+      setOrigin(hereAt(location));
+      setDestination(endAt(to));
+      setMode("transit");
+      setTimeModeState("now");
+      setSelectedId(null);
+      setShowSteps(false);
+      store.setPlannerOpen(true);
+    },
   };
 }
 

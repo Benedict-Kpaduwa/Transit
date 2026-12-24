@@ -48,7 +48,7 @@ struct TransitMapView: View {
             }
 
             // Planned trip
-            if let trip = model.selectedTrip {
+            if let trip = model.shownTrip {
                 ForEach(trip.segments) { segment in
                     if segment.path.count > 1 {
                         MapPolyline(coordinates: segment.path)

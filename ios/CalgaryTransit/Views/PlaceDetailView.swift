@@ -23,11 +23,26 @@ struct PlaceDetailView: View {
             }
             .buttonStyle(.borderedProminent)
 
+            HStack {
+                ForEach(SavedStore.Spot.allCases) { spot in
+                    let isThis = model.saved[spot] == place
+                    Button { model.saved[spot] = isThis ? nil : place } label: {
+                        Label(isThis ? "Saved as \(spot.rawValue.lowercased())" : "Set as \(spot.rawValue.lowercased())",
+                              systemImage: spot.icon)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
             Spacer()
         }
         .padding()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let url = WebLink.trip(from: nil, to: place, mode: .transit) {
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Close") { model.goHome() }
             }

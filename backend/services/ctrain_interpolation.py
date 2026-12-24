@@ -51,7 +51,8 @@ def place_train(
         dwell = min(DWELL_SECONDS, span * 0.3)
         progress = min(1.0, max(0.0, (now - times[prev] - dwell) / (span - dwell)))
 
-    (lon, lat), heading = store.point_at(trip.shape_id, d_prev + (d_next - d_prev) * progress)
+    along = d_prev + (d_next - d_prev) * progress  # km
+    (lon, lat), heading = store.point_at(trip.shape_id, along)
     route = store.routes[trip.route_id]
     return {
         "vehicle_id": f"trip_{trip.trip_id}",
@@ -65,6 +66,9 @@ def place_train(
         "position": {
             "latitude": lat, "longitude": lon, "bearing": heading, "speed": None,
         },
+        # With /shapes/{id}, lets a client run the train along the track itself.
+        "shape_id": trip.shape_id,
+        "shape_distance": round(along * 1000, 1),
         "prev_stop": _stop_name(store, trip.start + prev),
         "next_stop": _stop_name(store, trip.start + nxt),
         "next_stop_time": times[nxt],

@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { reportError } from "@/services/api";
+
 interface Props {
   children?: ReactNode;
   fallback?: ReactNode;
@@ -22,6 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
+    reportError(error.message, `${error.stack ?? ""}\n${errorInfo.componentStack ?? ""}`);
   }
 
   public handleReset = () => {

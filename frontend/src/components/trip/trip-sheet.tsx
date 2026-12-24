@@ -2,12 +2,24 @@ import { Navigation, Search, X } from "lucide-react";
 import { useSheetDrag } from "@/hooks/useSheetDrag";
 import type { Planner } from "@/hooks/useTripPlanner";
 import { formatDuration } from "@/lib/format";
-import { BackButton, TripForm, TripResults, TripSteps } from "./trip-parts";
+import type { TripGuide } from "@/hooks/useTripGuidance";
+import { ShareButton } from "@/components/shared/small-actions";
+import TripBody from "./trip-body";
+import { BackButton, TripForm } from "./trip-parts";
 
 /** Mobile trip planner: a bottom sheet that leaves the route visible above. */
-export default function TripSheet({ planner }: { planner: Planner }) {
+export default function TripSheet({
+  planner,
+  guide,
+}: {
+  planner: Planner;
+  guide: TripGuide;
+}) {
   const { offset, handlers } = useSheetDrag(() => planner.setOpen(false));
   const { segments, route, mode, destination } = planner;
+
+  const { guidance } = guide;
+  const guiding = !!guidance;
 
   if (!planner.isOpen) {
     const seconds =
@@ -23,17 +35,18 @@ export default function TripSheet({ planner }: { planner: Planner }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-white">
-              {segments ? destination.text : "Plan a trip"}
+              {guidance?.headline ?? (segments ? destination.text : "Plan a trip")}
             </span>
             <span className="block truncate text-xs text-zinc-400">
-              {segments && seconds
-                ? `${formatDuration(seconds)}, tap for steps`
-                : "Directions with Calgary Transit"}
+              {guidance?.detail ??
+                (segments && seconds
+                  ? `${formatDuration(seconds)}, tap for steps`
+                  : "Directions with Calgary Transit")}
             </span>
           </span>
-          {!segments && <Search className="size-4 text-zinc-500" />}
+          {!segments && !guiding && <Search className="size-4 text-zinc-500" />}
         </button>
-        {segments && (
+        {segments && !guiding && (
           <button
             onClick={planner.clear}
             className="p-4 text-zinc-400"
@@ -59,11 +72,14 @@ export default function TripSheet({ planner }: { planner: Planner }) {
       <div className="shrink-0 touch-none">
         <div className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-zinc-700" aria-hidden />
         <header className="flex items-center gap-2 px-4 pb-1 pt-2">
-          {planner.showSteps && <BackButton onClick={planner.closeSteps} />}
+          {planner.showSteps && !guiding && <BackButton onClick={planner.closeSteps} />}
           <h2 className="flex-1 text-sm font-semibold text-white">
-            {planner.showSteps ? "Trip details" : "Plan a trip"}
+            {guiding ? "Your trip" : planner.showSteps ? "Trip details" : "Plan a trip"}
           </h2>
-          {(planner.origin.text || planner.destination.text) && (
+          {!guiding && planner.shared && planner.hasEnds && (
+          <ShareButton view={planner.shared} title="this trip" className="text-zinc-400" />
+        )}
+        {!guiding && (planner.origin.text || planner.destination.text) && (
             <button
               onClick={planner.clear}
               className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-400"
@@ -80,7 +96,7 @@ export default function TripSheet({ planner }: { planner: Planner }) {
           </button>
         </header>
       </div>
-      {!planner.showSteps && (
+      {!planner.showSteps && !guiding && (
         <div className="px-4 pt-1">
           <TripForm planner={planner} />
         </div>
@@ -89,7 +105,7 @@ export default function TripSheet({ planner }: { planner: Planner }) {
         data-sheet-scroll
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pt-3"
       >
-        {planner.showSteps ? <TripSteps planner={planner} /> : <TripResults planner={planner} />}
+        <TripBody planner={planner} guide={guide} />
       </div>
     </section>
   );

@@ -12,6 +12,7 @@ struct RootView: View {
         }
             .task { await model.start() }
             .task { await model.pollVehicles() }
+            .task { await model.pollAlerts() }
             .sheet(isPresented: $sheetShown) {
                 SheetContainer()
                     .presentationDetents([.height(150), .medium, .large], selection: Bindable(model).sheetDetent)

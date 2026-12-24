@@ -8,9 +8,10 @@ interface Props {
   /** Changes whenever the base style is replaced, which drops every layer. */
   styleEpoch: number;
   vehicles: MapVehicle[];
+  darkMap: boolean;
 }
 
-export default function Vehicle3D({ map, styleEpoch, vehicles }: Props) {
+export default function Vehicle3D({ map, styleEpoch, vehicles, darkMap }: Props) {
   const layerRef = useRef<Vehicle3DLayer | null>(null);
 
   useEffect(() => {
@@ -42,6 +43,10 @@ export default function Vehicle3D({ map, styleEpoch, vehicles }: Props) {
   useEffect(() => {
     layerRef.current?.setVehicles(vehicles);
   }, [vehicles]);
+
+  useEffect(() => {
+    layerRef.current?.setDarkMap(darkMap);
+  }, [map, darkMap]);
 
   return null;
 }

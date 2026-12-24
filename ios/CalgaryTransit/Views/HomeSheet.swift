@@ -80,6 +80,8 @@ struct NearbyList: View {
         @Bindable var model = model
 
         List {
+            SavedSections()
+
             Section {
                 Toggle(isOn: $model.showBuses) {
                     Label("Show buses on map", systemImage: "bus.fill")

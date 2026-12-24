@@ -1,9 +1,19 @@
 import { ChevronRight, Navigation, X } from "lucide-react";
 import type { Planner } from "@/hooks/useTripPlanner";
-import { BackButton, TripForm, TripResults, TripSteps } from "./trip-parts";
+import type { TripGuide } from "@/hooks/useTripGuidance";
+import { ShareButton } from "@/components/shared/small-actions";
+import TripBody from "./trip-body";
+import { BackButton, TripForm } from "./trip-parts";
 
 /** Desktop trip planner: a floating panel over the map. */
-export default function TripPlanner({ planner }: { planner: Planner }) {
+export default function TripPlanner({
+  planner,
+  guide,
+}: {
+  planner: Planner;
+  guide: TripGuide;
+}) {
+  const guiding = !!guide.guidance;
   if (!planner.isOpen) {
     return (
       <button
@@ -14,9 +24,11 @@ export default function TripPlanner({ planner }: { planner: Planner }) {
           <Navigation className="size-5 text-blue-400" />
         </span>
         <span>
-          <span className="block text-sm font-medium text-white">Plan a trip</span>
+          <span className="block text-sm font-medium text-white">
+            {guide.guidance?.headline ?? "Plan a trip"}
+          </span>
           <span className="block text-xs text-zinc-400">
-            Directions with Calgary Transit
+            {guide.guidance?.detail ?? "Directions with Calgary Transit"}
           </span>
         </span>
         <ChevronRight className="ml-auto size-5 text-zinc-500 transition-transform group-hover:translate-x-1" />
@@ -30,15 +42,18 @@ export default function TripPlanner({ planner }: { planner: Planner }) {
       className="absolute right-20 top-4 z-20 flex max-h-[calc(100%-2rem)] w-[360px] max-w-[calc(100%-7rem)] flex-col rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-xl backdrop-blur-xl"
     >
       <header className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
-        {planner.showSteps ? (
+        {planner.showSteps && !guiding ? (
           <BackButton onClick={planner.closeSteps} />
         ) : (
           <Navigation className="size-5 text-blue-400" />
         )}
         <h2 className="flex-1 text-sm font-semibold text-white">
-          {planner.showSteps ? "Trip details" : "Plan a trip"}
+          {guiding ? "Your trip" : planner.showSteps ? "Trip details" : "Plan a trip"}
         </h2>
-        {(planner.origin.text || planner.destination.text) && (
+        {!guiding && planner.shared && planner.hasEnds && (
+          <ShareButton view={planner.shared} title="this trip" className="text-zinc-400" />
+        )}
+        {!guiding && (planner.origin.text || planner.destination.text) && (
           <button
             onClick={planner.clear}
             className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-white"
@@ -54,14 +69,14 @@ export default function TripPlanner({ planner }: { planner: Planner }) {
           <X className="size-4" />
         </button>
       </header>
-      {!planner.showSteps && (
+      {!planner.showSteps && !guiding && (
         // Outside the scroller, so suggestions can hang over the results.
         <div className="px-4 pt-3">
           <TripForm planner={planner} />
         </div>
       )}
       <div className="min-h-0 overflow-y-auto p-4">
-        {planner.showSteps ? <TripSteps planner={planner} /> : <TripResults planner={planner} />}
+        <TripBody planner={planner} guide={guide} />
       </div>
     </section>
   );

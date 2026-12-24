@@ -4,7 +4,17 @@ from datetime import date, datetime
 import httpx
 import pytest
 from google.transit import gtfs_realtime_pb2 as pb
-from services import gtfs_static, network, realtime, schedule_planner, trip_service
+import main
+from services import (
+    client_errors,
+    gtfs_static,
+    live_trip,
+    network,
+    realtime,
+    reliability,
+    schedule_planner,
+    trip_service,
+)
 from services.arrivals_service import departures, station_platforms
 from services.ctrain_interpolation import place_train
 
@@ -260,3 +270,88 @@ def test_place_search_lists_stations_first(store, monkeypatch):
     assert [r["name"] for r in results] == ["Alpha Station", "Alpha Mall"]
     assert results[1]["place_name"] == "1 Main St, Calgary"
     assert "proximity" not in seen
+
+
+# ---- following a trip, timetables ---------------------------------------
+
+
+def test_trip_status_follows_the_feed(store, noon):
+    now = noon + 11 * 60
+    # Ten minutes gone, and still waiting for B, two minutes late.
+    u = update("T1", [("B", noon + 12 * 60), ("C", noon + 22 * 60)], now)
+    status = live_trip.trip_status(store, store.trips["T1"], u, now)
+    assert [s["passed"] for s in status["stops"]] == [True, False, False]
+    assert status["realtime"] and status["delay_seconds"] == 120
+    assert status["stops"][2]["time"] == noon + 22 * 60
+
+
+def test_trip_status_without_the_feed_is_the_schedule(store, noon):
+    status = live_trip.trip_status(store, store.trips["T2"], None, noon)
+    assert not status["realtime"] and not status["cancelled"]
+    assert status["stops"][0]["time"] == noon + 30 * 60
+    # Tomorrow's run, when that is the one being planned for.
+    status = live_trip.trip_status(store, store.trips["T2"], None, noon, noon + 24 * 3600)
+    assert status["stops"][0]["time"] == noon + 24 * 3600 + 30 * 60
+
+
+def test_cancelled_trip_says_so(store, noon):
+    u = update("T1", [("B", noon + 600)], noon)._replace(cancelled=True)
+    assert live_trip.trip_status(store, store.trips["T1"], u, noon)["cancelled"]
+
+
+def test_timetable_covers_tonight_and_tomorrow(store, noon):
+    found = live_trip.timetable(store, ["A"], noon + 120)
+    times = [t for t, _ in found["departures"]]
+    # T2 at 12:30, N1 after midnight, then Tuesday's T1, T2 and N1.
+    assert times[:3] == [noon + 1800, noon + 12 * 3600 + 1800, noon + 24 * 3600]
+    assert len(times) == 5
+    assert found["services"][0]["headsign"] == "Gamma Station"
+    assert live_trip.timetable(store, ["C"], noon)["departures"] == []  # trips end there
+
+
+# ---- punctuality ---------------------------------------------------------
+
+
+def test_delay_is_recorded_once_a_stop_is_passed(store, noon, tmp_path, monkeypatch):
+    recorder = reliability.Recorder(tmp_path / "new" / "h.sqlite3")
+    # Six minutes late to B, then the feed drops B.
+    before = update("T1", [("B", noon + 16 * 60), ("C", noon + 26 * 60)], noon + 900)
+    after = update("T1", [("C", noon + 26 * 60)], noon + 1000)
+    assert recorder.observe(store, {"T1": before}, noon + 900) == {}
+    counts = recorder.observe(store, {"T1": after}, noon + 1000)
+    assert counts == {("201", "2026-12-28", 12): [1, 0, 1, 360]}
+    assert recorder.observe(store, {"T1": after}, noon + 1030) == {}
+
+    recorder.save(counts)
+    recorder.save(counts)
+    assert recorder.summary(noon) == []  # too few to mean anything
+    monkeypatch.setattr(reliability, "MIN_OBSERVATIONS", 2)
+    (row,) = recorder.summary(noon, "201")
+    assert row["observations"] == 2 and row["late_percent"] == 100
+    assert row["average_delay_seconds"] == 360
+    recorder.prune(noon + 200 * 24 * 3600)
+    assert recorder.summary(noon) == []
+
+
+# ---- everything else -----------------------------------------------------
+
+
+def test_step_free_needs_every_part_to_be_accessible():
+    yes, no, unknown = {"wheelchair_boarding": 1}, {"wheelchair_boarding": 2}, {}
+    bus = {"wheelchair_accessible": 1}
+    assert trip_service._step_free(bus, yes, yes) is True
+    assert trip_service._step_free(bus, yes, no) is False
+    assert trip_service._step_free(bus, yes, unknown) is None
+
+
+def test_client_errors_are_counted_and_cannot_forge_log_lines(caplog):
+    async def post(body):
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            return await c.post("/client-errors", json=body)
+
+    before = client_errors.last_hour()
+    r = asyncio.run(post({"message": "boom\nERROR fake: line", "page": "/"}))
+    assert r.status_code == 204 and client_errors.last_hour() == before + 1
+    assert "boom | ERROR fake: line" in caplog.text
+    assert asyncio.run(post({"message": "x" * 501})).status_code == 422

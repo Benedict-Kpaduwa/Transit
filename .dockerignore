@@ -5,6 +5,8 @@ deploy/
 backend/venv/
 backend/__pycache__/
 backend/gtfs_data/
+backend/data/
+backend/tests/
 frontend/node_modules/
 frontend/dist/
 *.md

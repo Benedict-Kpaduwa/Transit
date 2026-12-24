@@ -13,6 +13,7 @@ struct SheetContainer: View {
                     case .stop(let ref): StopDetailView(ref: ref)
                     case .place(let place): PlaceDetailView(place: place)
                     case .planner: PlannerView()
+                    case .guide: GuideView()
                     }
                 }
         }

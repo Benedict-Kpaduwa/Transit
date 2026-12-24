@@ -17,6 +17,10 @@ extension KeyedDecodingContainer {
         if let s = try? decode(String.self, forKey: key) { return Double(s) }
         return nil
     }
+
+    func lossyDate(_ key: Key) -> Date? {
+        lossyDouble(key).map(Date.init(timeIntervalSince1970:))
+    }
 }
 
 extension JSONDecoder {
