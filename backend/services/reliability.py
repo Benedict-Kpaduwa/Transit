@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from config import settings
-from services.gtfs_static import CALGARY_TZ, GtfsStore, get_store
+from services.city import CITY, LOCAL_TZ
+from services.gtfs_static import GtfsStore, get_store
 from services.realtime import TripUpdate, get_trip_updates, resolve
 
 log = logging.getLogger("transit.reliability")
@@ -79,7 +80,7 @@ class Recorder:
             # A trip that hasn't started is only ever predicted to be on time.
             if before[1] == trip.start or abs(delay) > IMPLAUSIBLE_SECONDS:
                 continue
-            when = datetime.fromtimestamp(due, CALGARY_TZ)
+            when = datetime.fromtimestamp(due, LOCAL_TZ)
             route = store.routes[trip.route_id]["route_short_name"]
             tally = counts.setdefault((route, when.date().isoformat(), when.hour), [0, 0, 0, 0])
             tally[0] += 1
@@ -104,13 +105,13 @@ class Recorder:
             )
 
     def prune(self, now: float) -> None:
-        oldest = datetime.fromtimestamp(now, CALGARY_TZ).date() - timedelta(days=KEEP_DAYS)
+        oldest = datetime.fromtimestamp(now, LOCAL_TZ).date() - timedelta(days=KEEP_DAYS)
         with self._connect() as db:
             db.execute("DELETE FROM punctuality WHERE day < ?", (oldest.isoformat(),))
 
     def summary(self, now: float, route: Optional[str] = None) -> List[dict]:
         """Routes with enough observations, least punctual first."""
-        since = datetime.fromtimestamp(now, CALGARY_TZ).date() - timedelta(days=WINDOW_DAYS)
+        since = datetime.fromtimestamp(now, LOCAL_TZ).date() - timedelta(days=WINDOW_DAYS)
         where, args = "day >= ?", [since.isoformat()]
         if route:
             where, args = where + " AND route = ?", args + [route]
@@ -146,8 +147,9 @@ def summary(route: Optional[str] = None) -> List[dict]:
 async def keep_recording() -> None:
     """Background task. Losing it costs statistics, never the service."""
     global _recorder
+    history = "history.sqlite3" if CITY.id == "calgary" else f"history-{CITY.id}.sqlite3"
     try:
-        _recorder = await asyncio.to_thread(Recorder, Path(settings.data_dir) / "history.sqlite3")
+        _recorder = await asyncio.to_thread(Recorder, Path(settings.data_dir) / history)
     except (OSError, sqlite3.Error):
         log.exception("Can't open the history file; punctuality won't be recorded")
         return

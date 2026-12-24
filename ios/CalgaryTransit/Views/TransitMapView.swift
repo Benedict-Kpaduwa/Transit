@@ -10,10 +10,10 @@ struct TransitMapView: View {
         Map(position: $model.camera) {
             UserAnnotation()
 
-            // LRT track geometry
+            // Train tracks
             ForEach(model.tracks) { track in
                 MapPolyline(coordinates: track.coordinates)
-                    .stroke(track.line.color.opacity(model.hasRouteOnMap ? 0.35 : 0.9), lineWidth: 4)
+                    .stroke(track.color.opacity(model.hasRouteOnMap ? 0.35 : 0.9), lineWidth: 4)
             }
 
             ForEach(model.stations) { station in
@@ -33,7 +33,7 @@ struct TransitMapView: View {
 
             ForEach(model.ctrains) { train in
                 Annotation(train.headsign ?? "", coordinate: train.coordinate, anchor: .center) {
-                    TrainMarker(color: TransitLine(train.line ?? train.routeShortName ?? train.routeId).color)
+                    TrainMarker(color: Color(hex: train.color) ?? .busGrey)
                 }
                 .annotationTitles(.hidden)
             }
@@ -97,11 +97,19 @@ struct TransitMapView: View {
 struct StationMarker: View {
     let station: Station
 
+    /// Half and half where two lines meet.
+    private var ring: LinearGradient {
+        let first = station.lines.first?.tint ?? .busGrey
+        let second = station.lines.dropFirst().first?.tint ?? first
+        return LinearGradient(stops: [.init(color: first, location: 0.5), .init(color: second, location: 0.5)],
+                              startPoint: .leading, endPoint: .trailing)
+    }
+
     var body: some View {
         Circle()
             .fill(.white)
             .frame(width: 14, height: 14)
-            .overlay(Circle().stroke(station.line.color, lineWidth: 3.5))
+            .overlay(Circle().stroke(ring, lineWidth: 3.5))
             .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
             .contentShape(Circle().inset(by: -10))
     }

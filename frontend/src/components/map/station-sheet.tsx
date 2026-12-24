@@ -4,7 +4,6 @@ import { SaveStopButton, ShareButton } from "@/components/shared/small-actions";
 import DepartureRow from "@/components/departure-row";
 import { useStationArrivals } from "@/hooks/queries";
 import { prefersReducedMotion, useSheetDrag } from "@/hooks/useSheetDrag";
-import { LINE_COLORS } from "@/lib/map/layers";
 import { useMapStore } from "@/stores/useMapStore";
 import type { Station } from "@/types";
 
@@ -41,7 +40,6 @@ export default function StationSheet({
   }, [station]);
 
   if (!shown) return null;
-  const lines = shown.shared ? (["Red", "Blue"] as const) : ([shown.line] as const);
 
   return (
     <div
@@ -71,14 +69,14 @@ export default function StationSheet({
         <div className="flex items-start gap-1">
           <div className="flex-1">
             <h2 className="text-lg font-semibold leading-tight">{shown.name}</h2>
-            <div className="mt-1.5 flex gap-1.5">
-              {lines.map((line) => (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {shown.lines.map((line) => (
                 <span
-                  key={line}
-                  className="rounded-md px-2 py-0.5 text-xs font-bold"
-                  style={{ backgroundColor: LINE_COLORS[line] }}
+                  key={line.name}
+                  className="whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-bold"
+                  style={{ backgroundColor: line.color }}
                 >
-                  {line} Line
+                  {line.label}
                 </span>
               ))}
             </div>

@@ -27,15 +27,15 @@ final class SavedStore {
         var icon: String { self == .home ? "house.fill" : "briefcase.fill" }
     }
 
-    private static let key = "saved"
+    private let key = City.key("saved")
     private let defaults: UserDefaults
     private var contents: Contents {
-        didSet { defaults.set(try? JSONEncoder().encode(contents), forKey: Self.key) }
+        didSet { defaults.set(try? JSONEncoder().encode(contents), forKey: key) }
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        contents = defaults.data(forKey: Self.key)
+        contents = defaults.data(forKey: key)
             .flatMap { try? JSONDecoder().decode(Contents.self, from: $0) } ?? Contents()
     }
 

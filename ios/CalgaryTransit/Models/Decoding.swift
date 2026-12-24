@@ -66,32 +66,5 @@ extension Color {
         )
     }
 
-    static let ctrainRed = Color(hex: "DA291C")!
-    static let ctrainBlue = Color(hex: "0072CE")!
     static let busGrey = Color(hex: "5B6770")!
-}
-
-enum TransitLine {
-    case red, blue, shared, other
-
-    init(_ raw: String?) {
-        let s = (raw ?? "").uppercased()
-        let hasRed = s.contains("RED") || s == "201"
-        let hasBlue = s.contains("BLUE") || s == "202"
-        switch (hasRed, hasBlue) {
-        case (true, true): self = .shared
-        case (true, false): self = .red
-        case (false, true): self = .blue
-        default: self = .other
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .red: .ctrainRed
-        case .blue: .ctrainBlue
-        case .shared: .purple
-        case .other: .busGrey
-        }
-    }
 }

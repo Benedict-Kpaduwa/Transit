@@ -1,3 +1,4 @@
+import { CITY } from "@/lib/city";
 import type { Coords, LiveTrip, TripRoute, TripSegment } from "@/services/api";
 import { formatClock, formatDuration } from "@/lib/format";
 import { metersBetween } from "@/lib/track-path";
@@ -61,7 +62,7 @@ const distanceTo = (location: Coords | null, stop: { coordinates: [number, numbe
   location ? metersBetween(location, toPoint(stop.coordinates)) : null;
 
 export function vehicleName(ride: TripSegment): string {
-  if (ride.vehicle_type === "CTrain") return `${ride.line ?? "CTrain"} train`;
+  if (ride.vehicle_type === "CTrain") return `${ride.line ?? CITY.rail} train`;
   return ride.line ? `${ride.line} bus` : `Route ${ride.route_short_name} bus`;
 }
 

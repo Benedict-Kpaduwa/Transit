@@ -227,7 +227,7 @@ export class Vehicle3DLayer implements mapboxgl.CustomLayerInterface {
         }
       }
     }
-    // Route colour on the ground. Trains wear Calgary's livery whatever their
+    // Route colour on the ground. Trains wear the same livery whatever their
     // line, so it's the only thing that tells a Red Line train from a Blue one.
     const radius = BUS_LENGTH * 0.68;
     const marks =
@@ -266,7 +266,7 @@ export class Vehicle3DLayer implements mapboxgl.CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
-  /** Light the scene the way Calgary is lit right now. */
+  /** Light the scene the way the city is lit right now. */
   private light() {
     const now = Date.now();
     if (now - this.litAt < 60_000) return;

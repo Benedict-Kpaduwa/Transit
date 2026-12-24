@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
+import { CITY } from "@/lib/city";
 import { vehicleAnimator } from "@/lib/vehicle-animator";
 
 export interface MapVehicle {
@@ -19,6 +20,8 @@ export interface MapVehicle {
   nextStop?: string;
   nextStopTime?: number;
   delay?: number;
+  /** False when it is drawn from the timetable alone. */
+  live: boolean;
   /** Trains only: the track it runs on, and metres along it. */
   shapeId?: string;
   shapeDistance?: number;
@@ -171,7 +174,7 @@ export default function VehicleLayer({ map, vehicles, trackedTripId, onSelect }:
       root.classList.toggle("is-tracked", vehicle.tripId === trackedTripId);
       root.setAttribute(
         "aria-label",
-        `${vehicle.vehicleType} ${vehicle.label} to ${vehicle.headsign}`
+        `${vehicle.vehicleType === "Bus" ? "Bus" : CITY.rail} ${vehicle.label} to ${vehicle.headsign}`
       );
       label.textContent = vehicle.label;
     }

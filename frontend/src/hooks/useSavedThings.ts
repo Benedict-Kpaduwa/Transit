@@ -54,9 +54,7 @@ export function useOpenSavedStop() {
   return useCallback(
     async (stop: SavedStop) => {
       if (stop.kind === "station") {
-        const found = [...(stations?.red ?? []), ...(stations?.blue ?? [])].find(
-          (s) => s.name === stop.id
-        );
+        const found = stations?.find((s) => s.name === stop.id);
         if (found) setSelectedStation(found);
         return;
       }

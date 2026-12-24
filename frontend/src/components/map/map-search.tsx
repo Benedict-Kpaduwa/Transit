@@ -12,6 +12,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
 import { retrieveLocation } from "@/lib/mapbox/api";
 import { iconMap, type LocationSuggestion } from "@/lib/mapbox/utils";
+import { CITY } from "@/lib/city";
 import { MAP_CONSTANTS } from "@/lib/mapbox/constants";
 import { useLocationSearch } from "@/hooks/useMapboxSearch";
 import { useMapStore } from "@/stores/useMapStore";
@@ -89,7 +90,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
             )}
           >
             <CommandInput
-              placeholder="Search places in Calgary"
+              placeholder={`Search places in ${CITY.name}`}
               value={query}
               onValueChange={handleInputChange}
               className="flex-1"

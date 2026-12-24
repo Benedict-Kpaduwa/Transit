@@ -1,4 +1,4 @@
-"""Calgary Transit API: live vehicles, departures and trip planning."""
+"""Transit API for one city: live vehicles, departures and trip planning."""
 
 import asyncio
 import logging
@@ -20,7 +20,8 @@ from services.arrivals_service import (
     nearby_stops,
 )
 from services.ctrain_interpolation import get_interpolated_ctrain_positions
-from services.gtfs_static import CALGARY_TZ, GtfsStore, get_store, keep_current
+from services.city import CITY, LOCAL_TZ
+from services.gtfs_static import GtfsStore, get_store, keep_current
 from services.live_trip import get_trip_status, timetable, timetable_stops
 from services.mapbox import geocode, get_directions
 from services.realtime import feed_ages, get_alerts, get_vehicle_positions
@@ -44,9 +45,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Calgary Transit API",
-    version="4.0.0",
-    description="Live vehicles, departures and trip planning for Calgary Transit",
+    title=f"{CITY.name} Transit API",
+    version="5.0.0",
+    description=f"Live vehicles, departures and trip planning for {CITY.agency}",
     lifespan=lifespan,
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -60,7 +61,7 @@ VehicleType = Optional[Literal["CTrain", "Bus"]]
 
 
 def _now() -> str:
-    return datetime.now(CALGARY_TZ).isoformat()
+    return datetime.now(LOCAL_TZ).isoformat()
 
 
 def _store() -> GtfsStore:
@@ -74,7 +75,7 @@ def _line(line: Optional[str]) -> Optional[str]:
     if line is None:
         return None
     if line.upper() not in network.LINES:
-        raise HTTPException(400, "line must be RED or BLUE")
+        raise HTTPException(400, f"line must be one of {', '.join(network.LINES)}")
     return line.upper()
 
 
@@ -91,13 +92,18 @@ async def root():
 @app.get("/health")
 async def health():
     store = get_store()
-    today = datetime.now(CALGARY_TZ).date()
+    today = datetime.now(LOCAL_TZ).date()
     return {
         "status": "healthy" if store else "loading",
+        "city": CITY.id,
         "gtfs_loaded": store is not None,
         "schedule_current": bool(store and store.covers(today)),
         "mapbox_configured": bool(settings.mapbox_access_token),
         "transit_api_configured": bool(settings.transit_api_key),
+        "live": {
+            "buses": CITY.feed("vehicles") is not None,
+            "alerts": CITY.feed("alerts") is not None,
+        },
         # Read by the uptime check in .github/workflows/uptime.yml.
         "feed_age_seconds": feed_ages(),
         "client_errors_last_hour": client_errors.last_hour(),
@@ -134,14 +140,14 @@ async def arrivals_nearby(
 @app.get("/arrivals/station/{station_name:path}")
 async def arrivals_for_station(
     station_name: str,
-    line: Optional[str] = Query(None, description="Red or Blue"),
+    line: Optional[str] = Query(None, description="A line's name"),
     limit: int = Query(10, ge=1, le=50),
 ):
-    """Departures from every CTrain platform of a station."""
+    """Departures from every platform of a station."""
     _store()
     result = await get_station_arrivals(station_name, line, limit)
     if result is None:
-        raise HTTPException(404, f"No CTrain station matches '{station_name}'")
+        raise HTTPException(404, f"No station matches '{station_name}'")
     return result
 
 
@@ -191,8 +197,8 @@ async def live_trip(
 
 
 @app.get("/vehicles/ctrains")
-async def get_ctrains(line: Optional[str] = Query(None, description="Red or Blue")):
-    """CTrain positions, worked out from predicted stop times (there is no GPS feed)."""
+async def get_ctrains(line: Optional[str] = Query(None, description="A line's name")):
+    """Train positions, worked out from predicted stop times (no city publishes GPS for them)."""
     vehicles = await get_interpolated_ctrain_positions(line)
     return {
         "count": len(vehicles),
@@ -327,21 +333,21 @@ def get_shape(shape_id: str):
 
 @app.get("/lrt/stations")
 def lrt_stations():
-    """One feature per CTrain station."""
+    """One feature per train station."""
     return network.stations(_store())
 
 
 @app.get("/lrt/stations/sorted")
-def lrt_stations_sorted(line: Optional[str] = Query(None, description="RED or BLUE")):
+def lrt_stations_sorted(line: Optional[str] = Query(None, description="A line's name")):
     """Stations in order along each line."""
     return network.stations_by_line(_store(), _line(line))
 
 
 @app.get("/lrt/tracks")
-def lrt_tracks(line: Optional[str] = Query(None, description="RED or BLUE")):
-    """CTrain track geometry, one feature per line and direction."""
+def lrt_tracks(line: Optional[str] = Query(None, description="A line's name")):
+    """Train track geometry, one feature per line and direction."""
     return network.tracks(_store(), _line(line))
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=settings.port)

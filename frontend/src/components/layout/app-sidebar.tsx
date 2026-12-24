@@ -22,14 +22,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { CityPicker } from "@/components/city-picker";
 import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSidebar } from "@/context/sidebar-context";
-import { useAlerts, useStations } from "@/hooks/queries";
+import { useAlerts, useLiveSources, useStations } from "@/hooks/queries";
 import { formatClock } from "@/lib/format";
-import { LINE_COLORS } from "@/lib/map/layers";
+import { CITY } from "@/lib/city";
 import { cn } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 import { useTheme } from "@/stores/use-theme-store";
@@ -71,16 +72,21 @@ function NavItem({
   );
 }
 
+/** Without accents or capitals: people type "cote-vertu". */
+const plain = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** What the city's alert feed says; no answer is not the same as no alerts. */
 function useServiceStatus() {
   const { data: alerts, isLoading, dataUpdatedAt } = useAlerts();
+  const { data: sources } = useLiveSources();
   const base = { alerts: alerts ?? [], updated: dataUpdatedAt };
   if (!alerts) {
     return {
       ...base,
       icon: HelpCircle,
       color: "text-zinc-400",
-      label: isLoading ? "Checking…" : "Unknown",
+      label: sources?.alerts === false ? "Not published" : isLoading ? "Checking…" : "Unknown",
     };
   }
   if (!alerts.length) {
@@ -114,15 +120,14 @@ function Section({
 }
 
 function LineDots({ station }: { station: Station }) {
-  const lines = station.shared ? (["Red", "Blue"] as const) : ([station.line] as const);
   return (
     <span className="flex gap-1">
-      {lines.map((line) => (
+      {station.lines.map((line) => (
         <span
-          key={line}
-          title={`${line} Line`}
+          key={line.name}
+          title={line.label}
           className="size-2.5 rounded-full"
-          style={{ backgroundColor: LINE_COLORS[line] }}
+          style={{ backgroundColor: line.color }}
         />
       ))}
     </span>
@@ -215,12 +220,9 @@ const AppSidebar = () => {
     );
   }
 
-  const all = [
-    ...(stations?.red ?? []),
-    ...(stations?.blue ?? []).filter((s) => !s.shared),
-  ];
-  const text = query.trim().toLowerCase();
-  const matches = text ? all.filter((s) => s.name.toLowerCase().includes(text)) : [];
+  const all = stations ?? [];
+  const text = plain(query.trim());
+  const matches = text ? all.filter((s) => plain(s.name).includes(text)) : [];
 
   return (
     <Sidebar className="border-r border-sidebar-border">
@@ -229,7 +231,7 @@ const AppSidebar = () => {
           <div className="flex items-center gap-3">
             <Logo />
             <div>
-              <h1 className="text-base font-bold tracking-tight">Calgary Transit</h1>
+              <h1 className="text-base font-bold tracking-tight">{CITY.name} Transit</h1>
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Live Tracker
               </p>
@@ -243,8 +245,8 @@ const AppSidebar = () => {
         <div className="relative mb-5">
           <Input
             type="text"
-            aria-label="Search CTrain stations"
-            placeholder="Search CTrain stations"
+            aria-label={`Search ${CITY.rail} stations`}
+            placeholder={`Search ${CITY.rail} stations`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -278,7 +280,7 @@ const AppSidebar = () => {
             </p>
           </div>
           <div className="rounded-xl border border-sidebar-border p-3">
-            <p className="mb-1 text-xs font-medium text-muted-foreground">CTrain</p>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{CITY.rail}</p>
             <p className="text-sm font-semibold">{all.length} stations</p>
           </div>
         </div>
@@ -310,7 +312,7 @@ const AppSidebar = () => {
         <Section icon={Star} title="Saved">
           <SavedPanel />
         </Section>
-        <Section icon={Clock} title="Nearby CTrain departures">
+        <Section icon={Clock} title={`Nearby ${CITY.rail} departures`}>
           <NearbyDepartures vehicleType="CTrain" />
         </Section>
         <Section icon={Clock} title="Nearby bus departures">
@@ -321,7 +323,7 @@ const AppSidebar = () => {
       <div className="flex items-center gap-3 border-t border-sidebar-border p-4 px-6">
         <MapPin className="size-4 text-muted-foreground" />
         <div className="flex-1 text-xs text-muted-foreground">
-          <p className="font-medium">Calgary, Alberta</p>
+          <CityPicker className="font-medium" />
           {status.updated > 0 && <p>Alerts checked {formatClock(status.updated / 1000)}</p>}
         </div>
         <Button variant="ghost" size="icon" className="size-8" onClick={handleThemeToggle}>

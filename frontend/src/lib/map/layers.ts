@@ -4,6 +4,7 @@ import type {
   LayerSpecification,
   Map as MapboxMap,
 } from "mapbox-gl";
+import { CITY } from "@/lib/city";
 import type { BusStop, TrackLine } from "@/types";
 import type { RouteShape, TripSegment } from "@/services/api";
 import type { BaseMap } from "@/stores/useMapStore";
@@ -13,8 +14,6 @@ import type { BaseMap } from "@/stores/useMapStore";
  * satellite) throws all of it away, so each function can be called again at
  * any time and leaves the map in the same state.
  */
-
-export const LINE_COLORS = { Red: "#DC143C", Blue: "#0088FF" } as const;
 
 export function styleUrl(baseMap: BaseMap, theme: "dark" | "light"): string {
   const name = {
@@ -103,13 +102,14 @@ export function drawBuildings(map: MapboxMap, dark: boolean) {
 
 export function drawTrainLines(map: MapboxMap, tracks: TrackLine[], visible: boolean) {
   // Each line has a track per direction, metres apart. Draw the eastbound one
-  // and offset the two lines so both can be seen where they share 7 Avenue.
+  // and set neighbouring lines apart so both can be seen where they share it,
+  // as Calgary's do along 7 Avenue.
   const features = tracks
     .filter((t) => t.coordinates[0][0] < t.coordinates[t.coordinates.length - 1][0])
     .map((t) =>
       line(t.coordinates, {
-        color: LINE_COLORS[t.line],
-        side: t.line === "Red" ? -1 : 1,
+        color: t.line.color,
+        side: CITY.lines.indexOf(t.line) % 2 ? 1 : -1,
       })
     );
   setData(map, "train-lines", visible ? { type: "FeatureCollection", features } : EMPTY);

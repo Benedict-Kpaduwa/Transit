@@ -1,3 +1,5 @@
+import { CITY } from "@/lib/city";
+
 export const MAP_CONSTANTS = {
   // One camera easing profile for every programmatic move, so the same
   // gesture always feels the same (§ familiarity). `speed: 4` read as a
@@ -16,10 +18,9 @@ export const MAP_CONSTANTS = {
     DEBOUNCE_MS: 400,
     DEFAULT_LIMIT: 5,
     DEFAULT_COUNTRY: "CA",
-    DEFAULT_PROXIMITY: [-114.0708, 51.0447] as [number, number], // Calgary, AB
+    DEFAULT_PROXIMITY: CITY.center,
   },
-  // Calgary downtown center
-  CENTER: [-114.0708, 51.0447] as [number, number],
+  CENTER: CITY.center,
   DEFAULT_ZOOM: 11,
   DEFAULT_PITCH: 52,
 } as const;

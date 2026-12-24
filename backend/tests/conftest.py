@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from services import gtfs_static  # noqa: E402
 
 # A Monday.
-NOON = datetime(2026, 12, 28, 12, 0, tzinfo=gtfs_static.CALGARY_TZ)
+NOON = datetime(2026, 12, 28, 12, 0, tzinfo=gtfs_static.LOCAL_TZ)
 
 FILES = {
     "calendar.txt": """service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date

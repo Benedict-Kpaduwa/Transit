@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "@/lib/city";
 import type { Timetable } from "@/services/api";
 import type { LngLat, Place } from "@/types";
 
@@ -58,7 +59,7 @@ export const useSavedStore = create<SavedStore>()(
       markAlertsSeen: (seenAlerts) => set({ seenAlerts }),
       setStepFree: (stepFree) => set({ stepFree }),
     }),
-    { name: "saved" }
+    { name: storageKey("saved") }
   )
 );
 
@@ -85,6 +86,6 @@ export const useTimetableStore = create<TimetableStore>()(
           tables: Object.fromEntries(Object.entries(tables).filter(([k]) => keys.includes(k))),
         })),
     }),
-    { name: "timetables" }
+    { name: storageKey("timetables") }
   )
 );

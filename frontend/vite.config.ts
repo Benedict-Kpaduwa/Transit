@@ -36,9 +36,24 @@ function serviceWorker(): Plugin {
   }
 }
 
+// In development, backend/dev.py runs each city on a port of its own.
+const cities: Array<{ id: string }> = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../cities.json"), "utf8")
+)
+const proxy = Object.fromEntries(
+  cities.map(({ id }, i) => [
+    `/api/${id}/`,
+    {
+      target: `http://localhost:${8000 + i}`,
+      rewrite: (url: string) => url.slice(`/api/${id}`.length),
+    },
+  ])
+)
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
+  server: { proxy, fs: { allow: [".."] } },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

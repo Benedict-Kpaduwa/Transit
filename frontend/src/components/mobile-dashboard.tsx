@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import { Train, Bus, MapPin, Navigation, Radio } from "lucide-react";
 import { useMapStore } from "@/stores/useMapStore";
 import { cn } from "@/lib/utils";
+import { CityPicker } from "@/components/city-picker";
+import { CITY } from "@/lib/city";
 import MapSearch from "@/components/map/map-search";
 import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
@@ -24,7 +26,10 @@ export function MobileDashboard() {
         className="sticky top-0 z-20 scroll-edge-bottom bg-zinc-950/80 backdrop-blur-xl p-5 pt-safe-4"
         style={{ ["--edge-color" as string]: "rgb(9 9 11 / 0.6)" }}
       >
-        <h1 className="text-2xl font-black mb-1 tracking-tight">Where to?</h1>
+        <div className="mb-1 flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-black tracking-tight">Where to?</h1>
+          <CityPicker className="text-sm font-semibold text-zinc-300" />
+        </div>
         <MapSearch 
           onSelect={() => setMobileView("map")}
           className="w-full static shadow-none border border-zinc-900 rounded-2xl overflow-hidden mt-4" 
@@ -76,7 +81,7 @@ export function MobileDashboard() {
                  <Navigation className="size-6 text-white" />
                </div>
                <h3 className="text-2xl font-black text-white leading-tight mb-2">Plan your journey</h3>
-               <p className="text-blue-100 font-medium">Get live directions & CTrain schedules</p>
+               <p className="text-blue-100 font-medium">Get live directions & {CITY.rail} schedules</p>
              </div>
              <div className="absolute top-0 right-0 p-8 opacity-20 group-hover:scale-110 transition-transform duration-500">
                 <Navigation className="size-32 text-white" />
@@ -94,7 +99,7 @@ export function MobileDashboard() {
         </section>
         <section>
           <h2 className="mb-4 px-1 text-sm font-black uppercase tracking-widest text-zinc-500">
-            Nearby CTrains
+            Nearby {CITY.rail}
           </h2>
           <div className="overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900 p-2">
             <NearbyDepartures vehicleType="CTrain" />

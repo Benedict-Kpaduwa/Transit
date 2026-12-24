@@ -75,14 +75,44 @@ struct SearchResultsList: View {
 
 struct NearbyList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.switchCity) private var switchCity
+
+    /// What the map can't show, or isn't sure of.
+    private var mapNote: String? {
+        var notes: [String] = []
+        if model.showBuses {
+            notes.append(model.live.buses
+                ? "\(model.buses.count) buses live across the city."
+                : "Live buses aren't available in \(model.city.name) yet.")
+        }
+        if !model.ctrains.isEmpty, !model.ctrains.contains(where: \.realtime) {
+            notes.append("Trains are shown where the timetable puts them.")
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
+    }
 
     var body: some View {
         @Bindable var model = model
 
         List {
+            if let here = model.cityHere {
+                Section {
+                    Button { switchCity(here) } label: {
+                        Label("You're in \(here.name). Switch to it", systemImage: "location.fill")
+                    }
+                }
+            }
+
             SavedSections()
 
             Section {
+                if model.cities.count > 1 {
+                    Picker(selection: Binding(get: { model.city }, set: { switchCity($0) })) {
+                        ForEach(model.cities) { Text($0.name).tag($0) }
+                    } label: {
+                        Label("City", systemImage: "building.2.fill")
+                    }
+                }
                 Toggle(isOn: $model.showBuses) {
                     Label("Show buses on map", systemImage: "bus.fill")
                 }
@@ -90,7 +120,7 @@ struct NearbyList: View {
                     if on { Task { if let b = try? await model.api.buses() { model.buses = b } } }
                 }
             } footer: {
-                if model.showBuses { Text("\(model.buses.count) buses live across the city.") }
+                if let mapNote { Text(mapNote) }
             }
 
             Section("Nearby departures") {
@@ -107,8 +137,8 @@ struct NearbyList: View {
                         model.open(StopRef(
                             kind: .stop(id: entry.stop.stopId),
                             title: entry.stop.stopName,
-                            latitude: entry.stop.coordinates?.latitude ?? AppModel.calgaryCenter.latitude,
-                            longitude: entry.stop.coordinates?.longitude ?? AppModel.calgaryCenter.longitude
+                            latitude: entry.stop.coordinates?.latitude ?? model.city.coordinate.latitude,
+                            longitude: entry.stop.coordinates?.longitude ?? model.city.coordinate.longitude
                         ))
                     } label: {
                         NearbyStopCard(entry: entry)

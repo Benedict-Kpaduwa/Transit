@@ -49,7 +49,12 @@ enum TravelMode: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class AppModel {
-    static let calgaryCenter = CLLocationCoordinate2D(latitude: 51.0447, longitude: -114.0708)
+    /// Fixed for this model's life: another city means another model.
+    let city = City.current
+    /// The cities to choose from.
+    var cities = City.running
+    /// What live data the city's server has.
+    var live = LiveSources(buses: true, alerts: true)
 
     let api = APIClient.shared
     let location: LocationManager
@@ -72,7 +77,7 @@ final class AppModel {
     var showBuses = false
     var mapIsZoomedIn = false
     var camera: MapCameraPosition = .region(MKCoordinateRegion(
-        center: AppModel.calgaryCenter,
+        center: City.current.coordinate,
         span: MKCoordinateSpan(latitudeDelta: 0.22, longitudeDelta: 0.22)
     ))
 
@@ -120,7 +125,22 @@ final class AppModel {
         if guide.isActive { openGuide() }
         async let s: Void = loadStatic()
         async let n: Void = refreshNearby(force: true)
-        _ = await (s, n)
+        async let c: Void = loadCities()
+        _ = await (s, n, c)
+    }
+
+    private func loadCities() async {
+        if let ids = try? await api.cities() {
+            City.remember(running: ids)
+            cities = City.running
+        }
+        if let live = try? await api.liveSources() { self.live = live }
+    }
+
+    /// The city the rider is standing in, when it isn't the one on screen.
+    var cityHere: City? {
+        guard let here = location.location?.coordinate, !city.contains(here) else { return nil }
+        return cities.first { $0.contains(here) }
     }
 
     private func loadStatic() async {
@@ -156,7 +176,7 @@ final class AppModel {
     }
 
     func refreshNearby(force: Bool = false) async {
-        let center = location.location?.coordinate ?? Self.calgaryCenter
+        let center = location.location?.coordinate ?? city.coordinate
         if !force, let last = lastNearbyFetch,
            CLLocation(latitude: last.latitude, longitude: last.longitude)
             .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude)) < 150 {
@@ -177,7 +197,7 @@ final class AppModel {
 
     /// Centre on the user the first time a GPS fix arrives, unless they've already opened something.
     func locationUpdated() {
-        guard !centeredOnUser, path.isEmpty, location.location != nil else { return }  // only fixes LocationManager accepted as accurate/fresh
+        guard !centeredOnUser, path.isEmpty, let here = location.location, city.contains(here.coordinate) else { return }  // only fixes LocationManager accepted as accurate/fresh
         centeredOnUser = true
         centerOnUser()
     }
@@ -199,7 +219,7 @@ final class AppModel {
 
     func toggle3D() {
         is3D.toggle()
-        let cam = currentCamera ?? MapCamera(centerCoordinate: Self.calgaryCenter, distance: 8000)
+        let cam = currentCamera ?? MapCamera(centerCoordinate: city.coordinate, distance: 8000)
         withAnimation {
             camera = .camera(MapCamera(
                 centerCoordinate: cam.centerCoordinate,

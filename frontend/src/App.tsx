@@ -1,4 +1,4 @@
-import CalgaryMap from "@/CalgaryMap";
+import CityMap from "@/CityMap";
 import AppContent from "@/components/layout/app-content";
 import AppShell from "@/components/layout/app-shell";
 import AppSidebar from "@/components/layout/app-sidebar";
@@ -24,7 +24,7 @@ const App = () => {
       <AppShell variant="sidebar">
         <AppSidebar />
         <AppContent variant="sidebar">
-          <CalgaryMap />
+          <CityMap />
         </AppContent>
       </AppShell>
     </QueryClientProvider>

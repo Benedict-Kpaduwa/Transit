@@ -1,16 +1,16 @@
+import type { Line } from "@/lib/city";
+
 export type LngLat = [number, number];
 
 export interface Station {
   name: string;
   coords: LngLat;
-  line: "Red" | "Blue";
-  /** Served by both lines (the downtown 7 Avenue stations). */
-  shared: boolean;
-  order: number;
+  /** Every line that calls there. */
+  lines: Line[];
 }
 
 export interface TrackLine {
-  line: "Red" | "Blue";
+  line: Line;
   coordinates: LngLat[];
 }
 

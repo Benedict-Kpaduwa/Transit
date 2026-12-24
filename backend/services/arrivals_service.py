@@ -11,13 +11,14 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from services.city import LOCAL_TZ
 from services.gtfs_static import (
-    CALGARY_TZ,
     GtfsStore,
     get_store,
     haversine_m,
     service_window,
 )
+from services import network
 from services.realtime import TripUpdate, get_trip_updates, resolve
 
 LOOKAHEAD_SECONDS = 3 * 3600
@@ -25,7 +26,7 @@ MAX_DELAY_SECONDS = 3600
 
 
 def _now_iso() -> str:
-    return datetime.now(CALGARY_TZ).isoformat()
+    return datetime.now(LOCAL_TZ).isoformat()
 
 
 def departures(
@@ -78,7 +79,7 @@ def departures(
                     "vehicle_id": update.vehicle_id if live else None,
                     "stop_id": str(stop_id),
                     "stop_name": stop["stop_name"],
-                    "arrival_time": datetime.fromtimestamp(expected, CALGARY_TZ).isoformat(),
+                    "arrival_time": datetime.fromtimestamp(expected, LOCAL_TZ).isoformat(),
                     "arrival_timestamp": expected,
                     "scheduled_timestamp": planned,
                     "realtime": live is not None,
@@ -209,7 +210,10 @@ def _name_key(name: str) -> str:
 
 
 def station_platforms(store: GtfsStore, station_name: str) -> List[dict]:
-    """CTrain platforms belonging to a station name."""
+    """Train platforms belonging to a station name."""
+    for feature in network.stations(store)["features"]:
+        if feature["properties"]["name"] == station_name:
+            return [store.stops[s] for s in feature["properties"]["stop_ids"]]
     target = _name_key(station_name)
     if not target:
         return []

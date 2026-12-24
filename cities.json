@@ -1,0 +1,102 @@
+[
+  {
+    "id": "calgary", "name": "Calgary", "region": "Alberta", "agency": "Calgary Transit",
+    "timezone": "America/Edmonton", "center": [-114.0708, 51.0447], "bounds": [-114.35, 50.80, -113.80, 51.25],
+    "rail": "CTrain", "fare": "$4.00",
+    "lines": [
+      { "name": "Red", "label": "Red Line", "route": "201", "color": "#DC143C" },
+      { "name": "Blue", "label": "Blue Line", "route": "202", "color": "#0088FF" }
+    ],
+    "feeds": {
+      "schedule": "https://data.calgary.ca/download/npk7-z3bj/application%2Fx-zip-compressed",
+      "vehicles": "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream",
+      "trip_updates": "https://data.calgary.ca/download/gs4m-mdc2/application%2Foctet-stream",
+      "alerts": "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+    }
+  },
+  {
+    "id": "edmonton", "name": "Edmonton", "region": "Alberta", "agency": "Edmonton Transit Service",
+    "timezone": "America/Edmonton", "center": [-113.4909, 53.5444], "bounds": [-114.10, 53.25, -112.85, 53.85],
+    "rail": "LRT",
+    "lines": [
+      { "name": "Capital", "label": "Capital Line", "route": "Capital", "color": "#0076A8" },
+      { "name": "Metro", "label": "Metro Line", "route": "Metro", "color": "#D91E18" },
+      { "name": "Valley", "label": "Valley Line", "route": "Valley", "color": "#15803D" }
+    ],
+    "feeds": {
+      "schedule": "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip",
+      "vehicles": "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb",
+      "trip_updates": "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb",
+      "alerts": "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Alert/Alerts.pb"
+    }
+  },
+  {
+    "id": "vancouver", "name": "Vancouver", "region": "British Columbia", "agency": "TransLink",
+    "timezone": "America/Vancouver", "center": [-123.1187, 49.2819], "bounds": [-123.50, 48.95, -122.20, 49.50],
+    "rail": "SkyTrain",
+    "lines": [
+      { "name": "Expo", "label": "Expo Line", "route": "Expo Line", "color": "#0033A0" },
+      { "name": "Millennium", "label": "Millennium Line", "route": "Millennium Line", "color": "#A16207" },
+      { "name": "Canada", "label": "Canada Line", "route": "Canada Line", "color": "#00728F" },
+      { "name": "West Coast Express", "label": "West Coast Express", "route": "WCE", "color": "#87189D" }
+    ],
+    "feeds": {
+      "schedule": "https://gtfs-static.translink.ca/gtfs/google_transit.zip",
+      "vehicles": "https://gtfsapi.translink.ca/v3/gtfsposition",
+      "trip_updates": "https://gtfsapi.translink.ca/v3/gtfsrealtime",
+      "alerts": "https://gtfsapi.translink.ca/v3/gtfsalerts",
+      "key": { "setting": "translink_api_key", "in": "query", "name": "apikey" }
+    }
+  },
+  {
+    "id": "toronto", "name": "Toronto", "region": "Ontario", "agency": "TTC",
+    "timezone": "America/Toronto", "center": [-79.3832, 43.6532], "bounds": [-79.75, 43.50, -79.05, 43.95],
+    "rail": "Subway",
+    "lines": [
+      { "name": "Line 1", "label": "Line 1", "route": "1", "color": "#A16207" },
+      { "name": "Line 2", "label": "Line 2", "route": "2", "color": "#15803D" },
+      { "name": "Line 4", "label": "Line 4", "route": "4", "color": "#A21CAF" },
+      { "name": "Line 5", "label": "Line 5", "route": "5", "color": "#C2410C" },
+      { "name": "Line 6", "label": "Line 6", "route": "6", "color": "#6B7280" }
+    ],
+    "feeds": {
+      "schedule": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/b811ead4-6eaf-4adb-8408-d389fb5a069c/resource/c920e221-7a1c-488b-8c5b-6d8cd4e85eaf/download/completegtfs.zip",
+      "vehicles": "https://bustime.ttc.ca/gtfsrt/vehicles",
+      "trip_updates": "https://bustime.ttc.ca/gtfsrt/trips",
+      "alerts": "https://bustime.ttc.ca/gtfsrt/alerts"
+    }
+  },
+  {
+    "id": "montreal", "name": "Montréal", "region": "Québec", "agency": "STM",
+    "timezone": "America/Toronto", "center": [-73.5674, 45.5019], "bounds": [-74.00, 45.38, -73.45, 45.72],
+    "rail": "Métro",
+    "lines": [
+      { "name": "Green", "label": "Green Line", "route": "1", "color": "#15803D" },
+      { "name": "Orange", "label": "Orange Line", "route": "2", "color": "#C2410C" },
+      { "name": "Yellow", "label": "Yellow Line", "route": "4", "color": "#A16207" },
+      { "name": "Blue", "label": "Blue Line", "route": "5", "color": "#0369A1" }
+    ],
+    "feeds": {
+      "schedule": "https://www.stm.info/sites/default/files/gtfs/gtfs_stm.zip",
+      "vehicles": "https://api.stm.info/pub/od/gtfs-rt/ic/v2/vehiclePositions",
+      "trip_updates": "https://api.stm.info/pub/od/gtfs-rt/ic/v2/tripUpdates",
+      "key": { "setting": "stm_api_key", "in": "header", "name": "apiKey" }
+    }
+  },
+  {
+    "id": "ottawa", "name": "Ottawa", "region": "Ontario", "agency": "OC Transpo",
+    "timezone": "America/Toronto", "center": [-75.6972, 45.4215], "bounds": [-76.20, 45.10, -75.25, 45.60],
+    "rail": "O-Train",
+    "lines": [
+      { "name": "Line 1", "label": "Line 1", "route": "1", "color": "#C81E1E" },
+      { "name": "Line 2", "label": "Line 2", "route": "2", "color": "#508128" },
+      { "name": "Line 4", "label": "Line 4", "route": "4", "color": "#0E7490" }
+    ],
+    "feeds": {
+      "schedule": "https://oct-gtfs-emasagcnfmcgeham.z01.azurefd.net/public-access/GTFSExport.zip",
+      "vehicles": "https://nextrip-public-api.azure-api.net/octranspo/gtfs-rt-vp/beta/v1/VehiclePositions",
+      "trip_updates": "https://nextrip-public-api.azure-api.net/octranspo/gtfs-rt-tp/beta/v1/TripUpdates",
+      "key": { "setting": "octranspo_api_key", "in": "header", "name": "Ocp-Apim-Subscription-Key" }
+    }
+  }
+]

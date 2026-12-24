@@ -11,7 +11,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Calgary Transit</string>
+	<string>Transit Live</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -32,7 +32,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Calgary Transit uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.</string>
+	<string>Transit Live uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

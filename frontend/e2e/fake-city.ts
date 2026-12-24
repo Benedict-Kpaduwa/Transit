@@ -158,7 +158,7 @@ export async function build(context: BrowserContext): Promise<City> {
   });
 
   const answer = (url: URL): object | null => {
-    const path = decodeURIComponent(url.pathname.replace(/^\/api/, ""));
+    const path = decodeURIComponent(url.pathname.replace(/^\/api\/\w+/, ""));
     if (path.startsWith("/arrivals/station/")) {
       return { arrivals: [arrival("A", "Alpha", 3), arrival("A", "Alpha", 14)] };
     }
@@ -177,7 +177,7 @@ export async function build(context: BrowserContext): Promise<City> {
     }
     if (path.startsWith("/trips/")) return city.live;
     switch (path) {
-      case "/lrt/stations/sorted":
+      case "/lrt/stations":
         return collection(
           (["alpha", "beta", "gamma"] as const).map((key, order) =>
             point(PLACES[key], {
@@ -203,6 +203,8 @@ export async function build(context: BrowserContext): Promise<City> {
         return { vehicles: [vehicle("t1", false, PLACES.beta)] };
       case "/vehicles/buses":
         return { vehicles: [vehicle("b1", true, at(51.047))] };
+      case "/health":
+        return { live: { buses: !url.pathname.startsWith("/api/vancouver/"), alerts: true } };
       case "/alerts":
         return { alerts: city.alerts };
       case "/reliability":

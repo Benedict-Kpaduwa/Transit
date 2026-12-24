@@ -56,20 +56,10 @@ struct TripSegment: Codable, Identifiable {
 
     var tint: Color {
         if isWalk { return .secondary }
-        if isCTrain { return TransitLine(line ?? routeShortName).color }
         return Color(hex: color) ?? .busGrey
     }
 
-    var badgeText: String {
-        if isCTrain {
-            switch TransitLine(line ?? routeShortName) {
-            case .red: return "Red"
-            case .blue: return "Blue"
-            default: break
-            }
-        }
-        return routeShortName ?? "?"
-    }
+    var badgeText: String { routeShortName ?? "?" }
 
     var minutes: Int { max(1, Int((duration / 60).rounded())) }
 

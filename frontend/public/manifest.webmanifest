@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Calgary Transit Live",
-  "short_name": "YYC Transit",
-  "description": "Live CTrains and buses, departures and trip planning for Calgary",
+  "name": "Transit Live",
+  "short_name": "Transit Live",
+  "description": "Live trains and buses, departures and trip planning for Canadian cities",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

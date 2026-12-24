@@ -1,7 +1,7 @@
 """
 Static GTFS schedule store.
 
-Loads Calgary Transit's published schedule into compact numpy arrays and keeps
+Loads the city's published schedule into compact numpy arrays and keeps
 it current. Trip ids change with every schedule release, so a stale download
 silently breaks everything that joins the realtime feed to the schedule
 (headsigns, delays, train positions, route shapes). `ensure_current()` is
@@ -12,43 +12,37 @@ whole new store and swaps the reference, so requests never see half a schedule.
 """
 
 import asyncio
+import fcntl
 import logging
 import math
+import os
 import re
-import shutil
-import tempfile
 import time
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Tuple
-from zoneinfo import ZoneInfo
+from typing import Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 import httpx
 import numpy as np
 import pandas as pd
+from config import settings
+from services.city import CITY, LOCAL_TZ
 
 log = logging.getLogger("transit.gtfs")
 
-STATIC_GTFS_URL = (
-    "https://data.calgary.ca/download/npk7-z3bj/application%2Fx-zip-compressed"
-)
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-GTFS_DATA_DIR = BACKEND_DIR / "gtfs_data"
+# Kept zipped: Toronto's schedule is over 600 MB unpacked.
+ARCHIVE = Path(settings.data_dir) / "schedules" / f"{CITY.id}.zip"
 
-# Every schedule time is Calgary wall-clock time; servers usually run in UTC.
-CALGARY_TZ = ZoneInfo("America/Edmonton")
-
-REQUIRED_FILES = ("stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "shapes.txt")
-CALENDAR_FILES = ("calendar.txt", "calendar_dates.txt")
+# Only trips running this soon are kept in memory. Schedules cover months.
+HORIZON_DAYS = 10
 
 # Re-download a schedule this old even if its calendar still covers today:
 # releases are published mid-period and renumber trips.
 MAX_AGE_SECONDS = 24 * 3600
 
-RED = "#DC143C"
-BLUE = "#0088FF"
 BUS_GREEN = "#22c55e"
 MAX_COLORS = {
     "orange": "#f97316",
@@ -82,7 +76,7 @@ class GtfsStore:
     st_stop: np.ndarray  # index into stop_ids
     st_arr: np.ndarray
     st_dep: np.ndarray
-    st_dist: np.ndarray  # shape_dist_traveled
+    st_dist: np.ndarray  # km along the trip's shape
     st_trip: np.ndarray  # index into trip_list
 
     stop_ids: List[str]
@@ -107,21 +101,17 @@ class GtfsStore:
     _trips_by_route: Dict[str, List[Trip]] = field(default_factory=dict)
     _routes_by_name: Dict[str, List[str]] = field(default_factory=dict)
 
+    @property
+    def rail_routes(self) -> List[str]:
+        return [r["route_id"] for r in self.routes.values() if r["vehicle_type"] == "CTrain"]
+
     # ---- service days -------------------------------------------------
 
     def active_services(self, day: date) -> frozenset:
         cached = self._active.get(day)
         if cached is not None:
             return cached
-        active = {
-            sid
-            for sid, days, start, end in self.calendar
-            if start <= day <= end and days[day.weekday()]
-        }
-        for (sid, when), kind in self.exceptions.items():
-            if when == day:
-                (active.add if kind == 1 else active.discard)(sid)
-        result = frozenset(active)
+        result = _services_on(self.calendar, self.exceptions, day)
         self._active[day] = result
         return result
 
@@ -131,7 +121,7 @@ class GtfsStore:
     @staticmethod
     def day_start(day: date) -> int:
         """Epoch of GTFS 00:00:00: noon minus 12h, which is DST-safe."""
-        noon = datetime(day.year, day.month, day.day, 12, tzinfo=CALGARY_TZ)
+        noon = datetime(day.year, day.month, day.day, 12, tzinfo=LOCAL_TZ)
         return int(noon.timestamp()) - 12 * 3600
 
     # ---- lookups ------------------------------------------------------
@@ -157,8 +147,6 @@ class GtfsStore:
         key = str(name).strip()
         if key in self.routes:
             return [key]
-        alias = {"red": "201", "red line": "201", "blue": "202", "blue line": "202"}
-        key = alias.get(key.lower(), key)
         return self._routes_by_name.get(key.upper(), [])
 
     def route(self, name: Optional[str]) -> Optional[dict]:
@@ -178,7 +166,7 @@ class GtfsStore:
             return []
         i, j = np.searchsorted(dist, [d0, d1], side="right")
         middle = [
-            p for p, d in zip(pts[i:j].tolist(), dist[i:j].tolist()) if d0 < d < d1
+            p for p, d in zip(pts[i:j].tolist(), dist[i:j].tolist()) if d0 + 0.001 < d < d1 - 0.001
         ]
         return [
             self.point_at(shape_id, d0)[0],
@@ -235,42 +223,76 @@ def bearing(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     return round(math.degrees(math.atan2(dx, lat2 - lat1)) % 360, 1)
 
 
-_KEEP_UPPER = {"NW", "NE", "SW", "SE", "MAX", "BRT", "SAIT", "EB", "WB", "NB", "SB", "HS", "N", "S", "E", "W"}
+_KEEP_UPPER = {
+    "NW", "NE", "SW", "SE", "NB", "SB", "EB", "WB", "N", "S", "E", "W", "MAX", "BRT", "HS", "LRT",
+    "SAIT", "NAIT", "RAH", "UBC", "TWU", "YVR", "VCC", "TMU", "UQAM", "OACI", "DL",
+}
+_KEEP_LOWER = {"via", "of", "and", "at", "de", "du", "des", "la", "le", "et"}
 
 
-def tidy_headsign(raw: str) -> str:
+def _from_capitals(text: str) -> str:
+    """'JEANNE D'ARC / 14TH' -> 'Jeanne d'Arc / 14th'."""
+
+    def word(m: "re.Match") -> str:
+        w = m.group(0)
+        upper = w.upper()
+        if upper in _KEEP_UPPER:
+            return upper
+        if m.start() and (
+            w.lower() in _KEEP_LOWER
+            or (text[m.start() - 1].isdigit() and upper in ("ST", "ND", "RD", "TH"))
+        ):
+            return w.lower()
+        if upper == "STN":
+            return "Station"
+        if upper == "UOTTAWA":
+            return "uOttawa"
+        if upper.startswith("MC") and len(w) > 3:
+            return "Mc" + w[2:].capitalize()
+        if re.match(r"[DLO]'\w", upper):
+            return w[:2] + w[2:].capitalize()  # "L'Église", "O'Connor"
+        return w.capitalize()
+
+    return re.sub(r"[^\W\d_']+(?:'[^\W\d_]+)*", word, text)
+
+
+def tidy_headsign(raw: str, route: str = "") -> str:
     """'FISH CREEK-LACOMBE STN' -> 'Fish Creek-Lacombe Station'."""
     text = " ".join(str(raw or "").split())
     if not text or text.lower() == "nan":
         return ""
-
-    def word(m: "re.Match") -> str:
-        w = m.group(0)
-        if w.upper() in _KEEP_UPPER:
-            return w.upper()
-        if w.upper() == "STN":
-            return "Station"
-        if w.upper().startswith("MC") and len(w) > 3:
-            return "Mc" + w[2:].capitalize()
-        return w.capitalize()
-
-    # The route is always shown beside it: "MAX ORANGE SADDLETOWNE" -> "Saddletowne".
-    text = re.sub(r"(?i)^MAX \w+\s+(?=\w)", "", text)
-    return re.sub(r"[A-Za-z']+", word, text)
+    text = text.split(" ~ ")[0]  # Ottawa's say everything in both languages
+    text = re.sub(r"\s*-\s*Zone \w$", "", text)  # Montréal's fare zones
+    # The route is always shown beside it, so don't say it twice.
+    if route and text.lower().startswith(f"{route.lower()} "):
+        text = text[len(route) + 1 :]  # "718 Century Park"
+    text = re.sub(r"(?i)^.{2,60}?(?: towards | Line To | Train To )(?=\w)", "", text)
+    text = re.sub(r"^(?:.*/)?[Tt]o (?=\w)", "", text)  # "Granville/To Marpole Loop"
+    if text != text.upper():
+        text = re.sub(r"\b(Nait|Rah)\b", lambda m: m.group().upper(), text)
+        return re.sub(r"(?<= )Via\b", "via", text).replace("'T ", "'t ")
+    # "MAX ORANGE SADDLETOWNE" -> "Saddletowne".
+    return _from_capitals(re.sub(r"^MAX \w+\s+(?=\w)", "", text))
 
 
 def tidy_stop_name(raw: str) -> str:
     text = " ".join(str(raw or "").split())
-    text = re.sub(r"\bStaion\b", "Station", text)  # the feed's own typo
-    return re.sub(r"\s*\(Free Fare Zone\)", "", text, flags=re.I).strip()
+    text = re.sub(r"\bStaion\b", "Station", text)  # Calgary's own typo
+    text = re.sub(r"\s*\(Free Fare Zone\)", "", text, flags=re.I).strip()
+    if text == text.upper() and len(text) > 5:  # not "TMU"
+        text = _from_capitals(text)
+    return text
 
 
 def _route_record(route_id: str, short: str, long: str, route_type: int) -> dict:
-    prefix = route_id.split("-")[0]
     line, color, category, kind = None, BUS_GREEN, "REGULAR", "Bus"
-    if route_type == 0:
-        kind, category = "CTrain", "LRT"
-        line, color = ("Red", RED) if prefix == "201" else ("Blue", BLUE)
+    short = re.sub(r"^0+(?=\d)", "", short)  # "008" is on the bus as "8"
+    rail = CITY.line_of(route_id, short, long) if route_type in (0, 1, 2) else None
+    if rail:
+        # "CTrain" is what the apps call any train, whatever the city calls its own.
+        kind, category, line, color = "CTrain", "LRT", rail.name, rail.color
+    elif route_type == 0:
+        category = "STREETCAR"
     else:
         m = re.match(r"MAX (\w+)", long)
         if m:
@@ -285,6 +307,7 @@ def _route_record(route_id: str, short: str, long: str, route_type: int) -> dict
         "route_type": route_type,
         "vehicle_type": kind,
         "line": line,
+        "line_label": rail.label if rail else line,
         "color": color,
         "category": category,
     }
@@ -292,14 +315,12 @@ def _route_record(route_id: str, short: str, long: str, route_type: int) -> dict
 
 def _to_seconds(col: pd.Series) -> np.ndarray:
     """'25:36:00' -> 92160. Parses each distinct time once."""
+    codes, times = pd.factorize(col)
     parsed = np.array(
-        [
-            int(h) * 3600 + int(m) * 60 + int(s)
-            for h, m, s in (c.split(":") for c in col.cat.categories)
-        ],
+        [int(h) * 3600 + int(m) * 60 + int(s) for h, m, s in (t.split(":") for t in times)],
         dtype=np.int32,
     )
-    return parsed[col.cat.codes.to_numpy()]
+    return parsed[codes]
 
 
 # ----------------------------------------------------------------------
@@ -307,21 +328,180 @@ def _to_seconds(col: pd.Series) -> np.ndarray:
 # ----------------------------------------------------------------------
 
 
-def load_store(directory: Path = GTFS_DATA_DIR) -> GtfsStore:
-    started = time.time()
+class _Source:
+    """The files of a schedule, in a folder or still zipped."""
 
-    def read(name: str, cols: List[str], dtype=str) -> pd.DataFrame:
-        return pd.read_csv(
-            directory / name, usecols=lambda c: c in cols, dtype=dtype,
-            encoding="utf-8-sig", skipinitialspace=True,
+    def __init__(self, path: Path):
+        self.path = path
+        self.zip = None if path.is_dir() else zipfile.ZipFile(path)
+        self.names = (
+            {Path(n).name: n for n in self.zip.namelist()} if self.zip
+            else {p.name: p.name for p in path.iterdir()}
         )
 
-    # Stops
-    sdf = read("stops.txt", ["stop_id", "stop_code", "stop_name", "stop_lat", "stop_lon"])
-    sdf = sdf.dropna(subset=["stop_id", "stop_lat", "stop_lon"])
+    def __contains__(self, name: str) -> bool:
+        return name in self.names
+
+    def read(self, name: str, cols: Optional[List[str]] = None, **options):
+        """As text unless told otherwise: ids can look like numbers."""
+        source = self.zip.open(self.names[name]) if self.zip else self.path / name
+        return pd.read_csv(
+            source, usecols=(lambda c: c.strip() in cols) if cols else None,
+            encoding="utf-8-sig", skipinitialspace=True, **{"dtype": str, **options},
+        )
+
+
+def _read_calendar(source: _Source):
+    calendar, exceptions = [], {}
+    if "calendar.txt" in source:
+        days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        for r in source.read("calendar.txt").to_dict("records"):
+            calendar.append(
+                (r["service_id"], tuple(r[d] == "1" for d in days),
+                 _parse_date(r["start_date"]), _parse_date(r["end_date"]))
+            )
+    if "calendar_dates.txt" in source:
+        for r in source.read("calendar_dates.txt").to_dict("records"):
+            exceptions[(r["service_id"], _parse_date(r["date"]))] = int(r["exception_type"])
+    return calendar, exceptions
+
+
+def _services_on(calendar, exceptions, day: date) -> frozenset:
+    active = {s for s, days, start, end in calendar if start <= day <= end and days[day.weekday()]}
+    for (sid, when), kind in exceptions.items():
+        if when == day:
+            (active.add if kind == 1 else active.discard)(sid)
+    return frozenset(active)
+
+
+def _read_stop_times(source: _Source, trip_no: Dict[str, int], stop_index: Dict[str, int]):
+    """
+    The wanted trips' stop times as (trip, stop, arrival, departure), in
+    travel order. Read in pieces: the whole file can be ten times the
+    memory of what is kept.
+    """
+    parts = []
+    pieces = source.read(
+        "stop_times.txt",
+        ["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence",
+         "pickup_type", "drop_off_type"],
+        dtype={"trip_id": str, "arrival_time": str, "departure_time": str, "stop_id": str,
+               "stop_sequence": np.int32, "pickup_type": str, "drop_off_type": str},
+        chunksize=400_000,
+    )
+    for piece in pieces:
+        trip = piece["trip_id"].map(trip_no)
+        keep = trip.notna() & piece["arrival_time"].notna() & piece["departure_time"].notna()
+        if "pickup_type" in piece and "drop_off_type" in piece:
+            # Garages and turning tracks, where nobody gets on or off.
+            keep &= ~((piece["pickup_type"] == "1") & (piece["drop_off_type"] == "1"))
+        piece = piece[keep]
+        if piece.empty:
+            continue
+        parts.append((
+            trip[keep].to_numpy(np.int32),
+            piece["stop_id"].map(stop_index).fillna(-1).to_numpy(np.int32),
+            _to_seconds(piece["arrival_time"]), _to_seconds(piece["departure_time"]),
+            piece["stop_sequence"].to_numpy(),
+        ))
+    if not parts:
+        return None
+    trip, stop, arrive, depart, sequence = (np.concatenate(c) for c in zip(*parts))
+    del parts
+    order = np.lexsort((sequence, trip))
+    return trip[order], stop[order], arrive[order], depart[order]
+
+
+def _read_shapes(source: _Source, wanted: set):
+    """Points, distance along in km, and each shape's rows."""
+    sh = source.read(
+        "shapes.txt",
+        ["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"],
+        dtype={"shape_id": str, "shape_pt_lat": float, "shape_pt_lon": float,
+               "shape_pt_sequence": np.int64},
+    )
+    sh = sh[sh["shape_id"].isin(wanted)].sort_values(
+        ["shape_id", "shape_pt_sequence"], kind="stable"
+    )
+    ids = sh["shape_id"].to_numpy()
+    points = sh[["shape_pt_lon", "shape_pt_lat"]].to_numpy(float)
+    if not len(points):
+        return points, np.empty(0), {}
+    cuts = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1], True])
+    # Measured here rather than read. Some cities leave it out, and others'
+    # figures put stops hundreds of metres from where they are.
+    lat = np.radians(points[:, 1])
+    dx = np.diff(np.radians(points[:, 0])) * np.cos((lat[1:] + lat[:-1]) / 2)
+    along = np.r_[0.0, np.cumsum(np.hypot(dx, np.diff(lat)) * 6371.0)]
+    ranges = {}
+    for a, b in zip(cuts[:-1].tolist(), cuts[1:].tolist()):
+        along[a:b] -= along[a]
+        ranges[ids[a]] = (a, b)
+    return points, along, ranges
+
+
+def _place_stops(points: np.ndarray, along: np.ndarray, stops: np.ndarray) -> np.ndarray:
+    """
+    Distance along a shape of each stop of a trip, in order. A shape can pass
+    a stop twice, so each takes the first good spot after the one before it.
+    """
+    result = np.zeros(len(stops), np.float32)
+    if len(points) < 2:
+        return result
+    scale = (111.32 * math.cos(math.radians(points[0, 1])), 110.57)
+    line = points * scale
+    step = np.diff(line, axis=0)
+    length = np.maximum((step**2).sum(axis=1), 1e-12)
+    span = np.diff(along)
+    reached = 0.0
+    for i, p in enumerate(stops * scale):
+        t = np.clip(((p - line[:-1]) * step).sum(axis=1) / length, 0, 1)
+        where = along[:-1] + span * t
+        off = np.hypot(*(line[:-1] + step * t[:, None] - p).T)
+        off[where < reached - 1e-6] = np.inf
+        near = off.min()
+        if np.isfinite(near):
+            # The first stretch about as near as any; then its nearest point.
+            first = int(np.argmax(off <= near + 0.03))
+            last = first
+            while last + 1 < len(off) and off[last + 1] <= off[last]:
+                last += 1
+            reached = float(where[last])
+        result[i] = reached
+    return result
+
+
+def _distances(trips: List[Trip], st_stop, stop_xy, points, along, ranges) -> np.ndarray:
+    """How far along its shape each stop time is, in km."""
+    result = np.zeros(len(st_stop), np.float32)
+    known: Dict[tuple, np.ndarray] = {}
+    for t in trips:
+        if t.shape_id not in ranges:
+            continue
+        a, b = ranges[t.shape_id]
+        key = (t.shape_id, st_stop[t.start : t.end].tobytes())
+        if key not in known:
+            known[key] = _place_stops(
+                points[a:b], along[a:b], stop_xy[st_stop[t.start : t.end]]
+            )
+        result[t.start : t.end] = known[key]
+    return result
+
+
+def load_store(path: Path, around: Optional[date] = None) -> GtfsStore:
+    """Read a schedule. With `around`, only trips running about then."""
+    started = time.time()
+    source = _Source(path)
+
+    sdf = source.read(
+        "stops.txt", ["stop_id", "stop_code", "stop_name", "stop_lat", "stop_lon", "parent_station"]
+    ).dropna(subset=["stop_id", "stop_lat", "stop_lon"])
+    for column in ("stop_code", "parent_station"):
+        if column not in sdf:
+            sdf[column] = None
     stops: Dict[str, dict] = {}
-    for sid, code, name, lat, lon in sdf[
-        ["stop_id", "stop_code", "stop_name", "stop_lat", "stop_lon"]
+    for sid, code, name, lat, lon, parent in sdf[
+        ["stop_id", "stop_code", "stop_name", "stop_lat", "stop_lon", "parent_station"]
     ].itertuples(index=False):
         stops[sid] = {
             "stop_id": sid,
@@ -329,115 +509,77 @@ def load_store(directory: Path = GTFS_DATA_DIR) -> GtfsStore:
             "stop_name": tidy_stop_name(name),
             "stop_lat": float(lat),
             "stop_lon": float(lon),
+            "parent": parent if isinstance(parent, str) else None,
         }
     stop_ids = list(stops)
     stop_index = {s: i for i, s in enumerate(stop_ids)}
 
-    # Routes
     routes: Dict[str, dict] = {}
-    rdf = read("routes.txt", ["route_id", "route_short_name", "route_long_name", "route_type"])
+    rdf = source.read("routes.txt", ["route_id", "route_short_name", "route_long_name", "route_type"])
     for rid, short, long, kind in rdf[
         ["route_id", "route_short_name", "route_long_name", "route_type"]
     ].itertuples(index=False):
-        routes[rid] = _route_record(
-            rid,
-            short if isinstance(short, str) else rid,
-            long if isinstance(long, str) else "",
-            int(kind),
-        )
+        long = long if isinstance(long, str) else ""
+        routes[rid] = _route_record(rid, short if isinstance(short, str) else long or rid, long, int(kind))
 
-    # Stop times, sorted by trip then sequence
-    st = read(
-        "stop_times.txt",
-        ["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "shape_dist_traveled"],
-        {
-            "trip_id": "category", "arrival_time": "category", "departure_time": "category",
-            "stop_id": "category", "stop_sequence": np.int32, "shape_dist_traveled": np.float32,
-        },
+    calendar, exceptions = _read_calendar(source)
+    tdf = source.read(
+        "trips.txt", ["route_id", "service_id", "trip_id", "trip_headsign", "direction_id", "shape_id"]
     )
-    st = st.dropna(subset=["arrival_time", "departure_time"])
-    trip_cats = st["trip_id"].cat.categories
-    trip_codes = st["trip_id"].cat.codes.to_numpy(np.int32)
-    order = np.lexsort((st["stop_sequence"].to_numpy(), trip_codes))
-    trip_codes = trip_codes[order]
-    stop_map = np.array([stop_index.get(s, -1) for s in st["stop_id"].cat.categories], np.int32)
-    st_stop = stop_map[st["stop_id"].cat.codes.to_numpy()][order]
-    st_arr = _to_seconds(st["arrival_time"])[order]
-    st_dep = _to_seconds(st["departure_time"])[order]
-    st_dist = (
-        st["shape_dist_traveled"].fillna(0).to_numpy(np.float32)[order]
-        if "shape_dist_traveled" in st
-        else np.zeros(len(st), np.float32)
-    )
-    del st, order
-    bounds = np.searchsorted(trip_codes, np.arange(len(trip_cats) + 1))
-    rows = {t: (int(bounds[i]), int(bounds[i + 1])) for i, t in enumerate(trip_cats)}
+    tdf = tdf[tdf["route_id"].isin(routes)]
+    if around:
+        near = set().union(*(
+            _services_on(calendar, exceptions, around + timedelta(days=n))
+            for n in range(-1, HORIZON_DAYS)
+        ))
+        tdf = tdf[tdf["service_id"].isin(near)]
 
-    # Trips
-    trips: Dict[str, Trip] = {}
-    signs: Dict[str, str] = {}
-    trips_by_route: Dict[str, List[Trip]] = {}
-    tdf = read("trips.txt", ["route_id", "service_id", "trip_id", "trip_headsign", "direction_id", "shape_id"])
-    for rid, svc, tid, sign, direction, shp in tdf[
-        ["route_id", "service_id", "trip_id", "trip_headsign", "direction_id", "shape_id"]
-    ].itertuples(index=False):
-        if tid not in rows or rid not in routes:
-            continue
-        if sign not in signs:
-            signs[sign] = tidy_headsign(sign)
-        trip = Trip(
-            tid, rid, svc, signs[sign], int(direction) if direction in ("0", "1") else 0,
-            shp if isinstance(shp, str) else "", *rows[tid],
-        )
-        trips[tid] = trip
-        trips_by_route.setdefault(rid, []).append(trip)
-    if not trips:
+    trip_ids = tdf["trip_id"].tolist()
+    times = _read_stop_times(source, {t: i for i, t in enumerate(trip_ids)}, stop_index)
+    if times is None:
         # Never swap a working schedule for one that says nothing is running.
         raise ValueError("No trip in trips.txt matches stop_times.txt")
-    trip_list = list(trips.values())
-    st_trip = np.full(len(st_stop), -1, np.int32)
+    trip_no, st_stop, st_arr, st_dep = times
+    bounds = np.searchsorted(trip_no, np.arange(len(trip_ids) + 1)).tolist()
+
+    trip_list: List[Trip] = []
+    signs: Dict[tuple, str] = {}
+    trips_by_route: Dict[str, List[Trip]] = {}
+    for i, (rid, svc, tid, sign, direction, shp) in enumerate(tdf[
+        ["route_id", "service_id", "trip_id", "trip_headsign", "direction_id", "shape_id"]
+    ].itertuples(index=False)):
+        if bounds[i] == bounds[i + 1]:
+            continue
+        if (rid, sign) not in signs:
+            signs[rid, sign] = tidy_headsign(sign, routes[rid]["route_short_name"])
+        trip = Trip(
+            tid, rid, svc, signs[rid, sign], int(direction) if direction in ("0", "1") else 0,
+            shp if isinstance(shp, str) else "", bounds[i], bounds[i + 1],
+        )
+        trip_list.append(trip)
+        trips_by_route.setdefault(rid, []).append(trip)
+    st_trip = np.empty(len(st_stop), np.int32)
     for i, t in enumerate(trip_list):
         st_trip[t.start : t.end] = i
 
-    # Shapes
-    sh = read(
-        "shapes.txt",
-        ["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence", "shape_dist_traveled"],
-        {"shape_id": str, "shape_pt_lat": float, "shape_pt_lon": float,
-         "shape_pt_sequence": np.int64, "shape_dist_traveled": float},
-    ).sort_values(["shape_id", "shape_pt_sequence"], kind="stable")
-    ids = sh["shape_id"].to_numpy()
-    cuts = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1], True])
-    shape_range = {ids[a]: (int(a), int(b)) for a, b in zip(cuts[:-1], cuts[1:])}
-
-    # Calendar
-    calendar, exceptions = [], {}
-    if (directory / "calendar.txt").exists():
-        days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-        for r in pd.read_csv(directory / "calendar.txt", dtype=str, encoding="utf-8-sig").to_dict("records"):
-            calendar.append(
-                (r["service_id"], tuple(r[d] == "1" for d in days),
-                 _parse_date(r["start_date"]), _parse_date(r["end_date"]))
-            )
-    if (directory / "calendar_dates.txt").exists():
-        for r in pd.read_csv(directory / "calendar_dates.txt", dtype=str, encoding="utf-8-sig").to_dict("records"):
-            exceptions[(r["service_id"], _parse_date(r["date"]))] = int(r["exception_type"])
-
+    points, along, ranges = _read_shapes(source, {t.shape_id for t in trip_list})
+    stop_lat = np.array([s["stop_lat"] for s in stops.values()])
+    stop_lon = np.array([s["stop_lon"] for s in stops.values()])
     store = GtfsStore(
-        stops=stops, routes=routes, trips=trips, trip_list=trip_list,
-        st_stop=st_stop, st_arr=st_arr, st_dep=st_dep, st_dist=st_dist, st_trip=st_trip,
-        stop_ids=stop_ids, stop_index=stop_index,
-        stop_lat=np.array([s["stop_lat"] for s in stops.values()]),
-        stop_lon=np.array([s["stop_lon"] for s in stops.values()]),
-        shape_pts=sh[["shape_pt_lon", "shape_pt_lat"]].to_numpy(),
-        shape_dist=sh["shape_dist_traveled"].fillna(0).to_numpy(),
-        shape_range=shape_range, calendar=calendar, exceptions=exceptions,
+        stops=stops, routes=routes, trips={t.trip_id: t for t in trip_list}, trip_list=trip_list,
+        st_stop=st_stop, st_arr=st_arr, st_dep=st_dep, st_trip=st_trip,
+        st_dist=_distances(
+            trip_list, st_stop, np.column_stack([stop_lon, stop_lat]), points, along, ranges
+        ),
+        stop_ids=stop_ids, stop_index=stop_index, stop_lat=stop_lat, stop_lon=stop_lon,
+        shape_pts=points, shape_dist=along, shape_range=ranges,
+        calendar=calendar, exceptions=exceptions,
     )
     store._trips_by_route = trips_by_route
     _build_indexes(store)
     log.info(
-        "GTFS loaded in %.1fs: %d stops, %d routes, %d trips",
-        time.time() - started, len(stops), len(routes), len(trips),
+        "Schedule loaded in %.1fs: %d stops, %d routes, %d trips",
+        time.time() - started, len(stops), len(routes), len(trip_list),
     )
     return store
 
@@ -450,10 +592,10 @@ def _build_indexes(store: GtfsStore) -> None:
     n = len(store.stop_ids)
     # Rows whose stop or trip is unknown sort to the end and are never addressed.
     keys = np.where((store.st_stop < 0) | (store.st_trip < 0), n, store.st_stop)
-    store._stop_order = np.argsort(keys, kind="stable")
+    store._stop_order = np.argsort(keys, kind="stable").astype(np.int32)
     store._stop_ptr = np.searchsorted(keys[store._stop_order], np.arange(n + 1))
 
-    today = datetime.now(CALGARY_TZ).date()
+    today = datetime.now(LOCAL_TZ).date()
     running = store.active_services(today)
     live = {t.route_id for t in store.trip_list if t.service_id in running}
 
@@ -462,8 +604,8 @@ def _build_indexes(store: GtfsStore) -> None:
     for rid in sorted(store.routes, key=lambda r: (r not in live, r)):
         r = store.routes[rid]
         names = {rid.split("-")[0], r["route_short_name"]}
-        if r["category"] == "BRT" and r["line"]:
-            names.add(r["line"])  # "MAX Orange"
+        if r["line"]:
+            names |= {r["line"], r["line_label"]}  # "MAX Orange", "Red", "Red Line"
         for key in {n.upper() for n in names}:
             by_name.setdefault(key, []).append(rid)
     store._routes_by_name = by_name
@@ -514,66 +656,65 @@ def set_store(store: Optional[GtfsStore]) -> None:
 
 def _age_seconds() -> float:
     try:
-        # Written by us after each download; unzip preserves feed mtimes.
-        return time.time() - (GTFS_DATA_DIR / ".downloaded").stat().st_mtime
+        return time.time() - ARCHIVE.stat().st_mtime
     except OSError:
         return math.inf
 
 
-def _have_files(directory: Path) -> bool:
-    return all((directory / f).exists() for f in REQUIRED_FILES) and any(
-        (directory / f).exists() for f in CALENDAR_FILES
-    )
+def _read_archive(path: Path) -> GtfsStore:
+    return load_store(path, datetime.now(LOCAL_TZ).date())
+
+
+@contextmanager
+def _one_at_a_time() -> Iterator[None]:
+    """Reading takes far more memory than keeping, so cities take turns."""
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
+    with (ARCHIVE.parent / ".loading").open("w") as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        yield
 
 
 async def _download() -> GtfsStore:
-    """Fetch, unpack and *load* a new schedule before replacing the old one."""
-    log.info("Downloading the current GTFS schedule")
-    work = Path(tempfile.mkdtemp(prefix=".gtfs-", dir=BACKEND_DIR))
+    """Fetch and *load* a new schedule before replacing the old one."""
+    log.info("Downloading the current schedule")
+    fresh = ARCHIVE.with_suffix(".new")
+    fresh.parent.mkdir(parents=True, exist_ok=True)
     try:
-        archive = work / "gtfs.zip"
         async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
-            async with client.stream("GET", STATIC_GTFS_URL) as response:
+            # Montréal's and Toronto's servers refuse unfamiliar clients.
+            headers = {"User-Agent": "Mozilla/5.0 (compatible; transit-map)"}
+            async with client.stream("GET", CITY.feeds["schedule"], headers=headers) as response:
                 response.raise_for_status()
-                with archive.open("wb") as f:
+                with fresh.open("wb") as f:
                     async for chunk in response.aiter_bytes():
                         f.write(chunk)
 
-        fresh = work / "data"
-        fresh.mkdir()
-
-        def unpack() -> GtfsStore:
-            wanted = set(REQUIRED_FILES + CALENDAR_FILES + ("agency.txt",))
-            with zipfile.ZipFile(archive) as z:
-                for info in z.infolist():
-                    name = Path(info.filename).name
-                    if name in wanted:
-                        with z.open(info) as src, (fresh / name).open("wb") as dst:
-                            shutil.copyfileobj(src, dst)
-            if not _have_files(fresh):
-                raise ValueError("GTFS archive is missing required files")
-            store = load_store(fresh)
-            (fresh / ".downloaded").touch()
-            if GTFS_DATA_DIR.exists():
-                GTFS_DATA_DIR.rename(work / "old")
-            fresh.rename(GTFS_DATA_DIR)
+        def read() -> GtfsStore:
+            with _one_at_a_time():
+                store = _read_archive(fresh)
+            os.replace(fresh, ARCHIVE)
             return store
 
-        return await asyncio.to_thread(unpack)
+        return await asyncio.to_thread(read)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        fresh.unlink(missing_ok=True)
+
+
+def _load_archive() -> GtfsStore:
+    with _one_at_a_time():
+        return _read_archive(ARCHIVE)
 
 
 async def ensure_current() -> None:
     """Serve what's on disk immediately, then replace it if it is out of date."""
     async with _refresh_lock:
-        if _store is None and _have_files(GTFS_DATA_DIR):
+        if _store is None and ARCHIVE.exists():
             try:
-                set_store(await asyncio.to_thread(load_store))
+                set_store(await asyncio.to_thread(_load_archive))
             except Exception:
-                log.exception("Could not load the GTFS files on disk")
+                log.exception("Could not load the schedule on disk")
 
-        today = datetime.now(CALGARY_TZ).date()
+        today = datetime.now(LOCAL_TZ).date()
         usable = _store is not None and _store.covers(today)
         if usable and _age_seconds() < MAX_AGE_SECONDS:
             return
@@ -581,19 +722,22 @@ async def ensure_current() -> None:
             set_store(await _download())
         except Exception:
             # Keep whatever we have; the timer will try again.
-            log.exception("GTFS refresh failed")
+            log.exception("Schedule refresh failed")
+            if _store and time.time() - _store.loaded_at > MAX_AGE_SECONDS:
+                # What's in memory only reaches HORIZON_DAYS from when it was read.
+                set_store(await asyncio.to_thread(_load_archive))
 
 
 async def keep_current(ok_interval: float = 3600, retry_interval: float = 120) -> None:
     """Background task: check hourly, or every couple of minutes while broken."""
     while True:
         await ensure_current()
-        today = datetime.now(CALGARY_TZ).date()
+        today = datetime.now(LOCAL_TZ).date()
         healthy = _store is not None and _store.covers(today)
         await asyncio.sleep(ok_interval if healthy else retry_interval)
 
 
 def service_window(now: float) -> List[date]:
     """Service days that can have vehicles on the road at `now`."""
-    today = datetime.fromtimestamp(now, CALGARY_TZ).date()
+    today = datetime.fromtimestamp(now, LOCAL_TZ).date()
     return [today - timedelta(days=1), today]

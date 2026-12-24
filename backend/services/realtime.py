@@ -1,7 +1,7 @@
 """
 GTFS-Realtime feeds: vehicle positions, trip updates and service alerts.
 
-Calgary's feeds are sparse, so each entity is joined to the static schedule:
+The feeds are sparse, so each entity is joined to the static schedule:
   * vehicle positions carry only a trip id, vehicle id and lat/lon. Route,
     headsign and bearing come from the trip and its shape.
   * trip updates carry predicted times but no delay, so delay is measured
@@ -20,14 +20,10 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 import httpx
 from google.transit import gtfs_realtime_pb2 as pb
 
+from services.city import CITY, FeedAddress
 from services.gtfs_static import GtfsStore, Trip, get_store, service_window
 
 log = logging.getLogger("transit.realtime")
-
-_BASE = "https://data.calgary.ca/download/{}/application%2Foctet-stream"
-VEHICLES_URL = _BASE.format("am7c-qe3u")
-TRIP_UPDATES_URL = _BASE.format("gs4m-mdc2")
-ALERTS_URL = _BASE.format("jhgn-ynqj")
 
 REFRESH_SECONDS = 10
 ALERT_REFRESH_SECONDS = 120
@@ -59,20 +55,25 @@ class LiveTrip(NamedTuple):
 class _Feed:
     """A polled feed that keeps its last good value through failed fetches."""
 
-    def __init__(self, url: str, interval: float):
-        self.url, self.interval = url, interval
+    def __init__(self, address: Optional[FeedAddress], interval: float):
+        self.address, self.interval = address, interval
         self.message: Optional[pb.FeedMessage] = None
         self.fetched_at = 0.0
         self.tried_at = 0.0
         self.lock = asyncio.Lock()
 
     async def get(self) -> Optional[pb.FeedMessage]:
+        if self.address is None:
+            return None  # this city doesn't publish it, or its key isn't set
         async with self.lock:
             if time.time() - self.tried_at >= self.interval:
                 self.tried_at = time.time()
                 try:
                     async with httpx.AsyncClient(timeout=15, follow_redirects=True) as c:
-                        r = await c.get(self.url)
+                        r = await c.get(
+                            self.address.url, params=self.address.params or None,
+                            headers=self.address.headers,
+                        )
                         r.raise_for_status()
                     # Parsing also catches the portal's occasional truncated body.
                     message = pb.FeedMessage()
@@ -81,15 +82,16 @@ class _Feed:
                         raise ValueError("empty feed")
                     self.message, self.fetched_at = message, time.time()
                 except Exception as e:
-                    log.warning("Feed fetch failed (%s): %r", self.url, e)
+                    # Some addresses carry a key, and httpx puts them in its messages.
+                    log.warning("Feed fetch failed (%s): %s", self.address.url, type(e).__name__)
             if time.time() - self.fetched_at > max(MAX_STALE_SECONDS, self.interval * 3):
                 return None
             return self.message
 
 
-_vehicles = _Feed(VEHICLES_URL, REFRESH_SECONDS)
-_updates = _Feed(TRIP_UPDATES_URL, REFRESH_SECONDS)
-_alerts = _Feed(ALERTS_URL, ALERT_REFRESH_SECONDS)
+_vehicles = _Feed(CITY.feed("vehicles"), REFRESH_SECONDS)
+_updates = _Feed(CITY.feed("trip_updates"), REFRESH_SECONDS)
+_alerts = _Feed(CITY.feed("alerts"), ALERT_REFRESH_SECONDS)
 
 _parsed: tuple = (None, {})
 
@@ -205,7 +207,7 @@ async def get_vehicle_positions(
     route: Optional[str] = None,
     line: Optional[str] = None,
 ) -> List[dict]:
-    """Live GPS vehicles. Calgary publishes these for buses only."""
+    """Live GPS vehicles. No city here publishes these for its trains."""
     feed, updates = await asyncio.gather(_vehicles.get(), get_trip_updates())
     store = get_store()
     if feed is None or store is None:
@@ -219,7 +221,7 @@ async def get_vehicle_positions(
             continue
         v = entity.vehicle
         lat, lon = v.position.latitude, v.position.longitude
-        if not (50 < lat < 52 and -115 < lon < -113):
+        if not CITY.contains(lat, lon):
             continue  # units report 0,0 before they have a fix
 
         trip = store.trips.get(v.trip.trip_id)

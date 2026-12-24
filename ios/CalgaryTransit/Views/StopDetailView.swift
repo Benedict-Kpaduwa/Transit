@@ -14,9 +14,13 @@ struct StopDetailView: View {
         var seen = Set<String>()
         return arrivals.compactMap { a in
             guard let route = a.routeShortName, seen.insert(route).inserted else { return nil }
-            return WatchedRoute(route: route, name: a.isCTrain ? "\(a.badgeText) Line" : "Route \(route)")
+            return WatchedRoute(route: route, name: a.isCTrain ? trainName(a) : "Route \(route)")
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func trainName(_ a: Arrival) -> String {
+        model.city.lines(named: a.line).first?.label ?? a.badgeText
     }
 
     var body: some View {

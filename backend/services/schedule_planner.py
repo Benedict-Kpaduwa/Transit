@@ -13,7 +13,8 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
-from services.gtfs_static import CALGARY_TZ, GtfsStore, Trip
+from services.city import LOCAL_TZ
+from services.gtfs_static import GtfsStore, Trip
 
 # Straight-line metres per second: 1.3 m/s on streets that wind about 30%.
 WALK_SPEED = 1.0
@@ -91,7 +92,7 @@ def _window(store: GtfsStore, start: int, end: int) -> _Window:
         same[:-1] &= (store.st_stop[:-1] >= 0) & (store.st_stop[1:] >= 0)
         store.cache["has_next"] = same
 
-    first = datetime.fromtimestamp(start, CALGARY_TZ).date() - timedelta(days=1)
+    first = datetime.fromtimestamp(start, LOCAL_TZ).date() - timedelta(days=1)
     parts = []
     for n in range(3):
         day = first + timedelta(days=n)

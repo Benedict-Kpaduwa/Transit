@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import SwiftUI
 
 struct GeoFeatureCollection: Decodable {
     let features: [GeoFeature]
@@ -89,31 +90,23 @@ struct GeoGeometry: Codable {
 
 struct Station: Identifiable, Hashable {
     let name: String
-    let line: TransitLine
-    let lineLabel: String
+    let lines: [City.Line]
     let latitude: Double
     let longitude: Double
 
-    var id: String { "\(name)|\(lineLabel)" }
+    var id: String { name }
     var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
 
-    static func hash(into hasher: inout Hasher, _ s: Station) { hasher.combine(s.id) }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
     static func == (a: Station, b: Station) -> Bool { a.id == b.id }
 
     /// The `line` query value the arrivals endpoint understands.
-    var arrivalsLineFilter: String? {
-        switch line {
-        case .red: "Red"
-        case .blue: "Blue"
-        default: nil
-        }
-    }
+    var arrivalsLineFilter: String? { lines.count == 1 ? lines[0].name : nil }
 }
 
 struct TrackLine: Identifiable {
     let id = UUID()
-    let line: TransitLine
+    let color: Color
     let coordinates: [CLLocationCoordinate2D]
 }
 
@@ -122,13 +115,10 @@ extension GeoFeatureCollection {
         var seen = Set<String>()
         return features.compactMap { f -> Station? in
             guard let p = f.geometry?.point, let name = f.properties?.name, !name.isEmpty else { return nil }
-            let label = f.properties?.line ?? ""
-            let key = "\(name)|\(label)"
-            guard seen.insert(key).inserted else { return nil }
+            guard seen.insert(name).inserted else { return nil }
             return Station(
                 name: name,
-                line: TransitLine(label),
-                lineLabel: label,
+                lines: City.current.lines(named: f.properties?.line),
                 latitude: p.latitude,
                 longitude: p.longitude
             )
@@ -137,10 +127,10 @@ extension GeoFeatureCollection {
 
     var tracks: [TrackLine] {
         features.flatMap { f -> [TrackLine] in
-            let line = TransitLine(f.properties?.line ?? f.properties?.route)
+            let color = City.current.lines(named: f.properties?.line).first?.tint ?? .busGrey
             return (f.geometry?.lines ?? [])
                 .filter { $0.count > 1 }
-                .map { TrackLine(line: line, coordinates: $0) }
+                .map { TrackLine(color: color, coordinates: $0) }
         }
     }
 }

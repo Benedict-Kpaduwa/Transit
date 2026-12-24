@@ -14,7 +14,7 @@ test("plan a trip by typing", async ({ page, city }) => {
 
   await page.getByText("Step-free", { exact: true }).first().click();
   await expect
-    .poll(() => city.calls.filter((u) => u.pathname === "/api/trip/plan").at(-1)?.search)
+    .poll(() => city.calls.filter((u) => u.pathname === "/api/calgary/trip/plan").at(-1)?.search)
     .toContain("accessibility=strict");
   await expect(page.getByTitle(/listed as accessible/)).toBeVisible();
 });
@@ -68,7 +68,7 @@ test("a cancelled train offers another way", async ({ page, context, city }) => 
   await page.getByRole("button", { name: /11 min/ }).click();
   await page.getByRole("button", { name: "Start trip" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "cancelled" })).toBeVisible();
-  const before = city.calls.filter((u) => u.pathname === "/api/trip/plan").length;
+  const before = city.calls.filter((u) => u.pathname === "/api/calgary/trip/plan").length;
   await page.getByRole("button", { name: "Find another way" }).click();
   await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("Work Tower");
   expect(before).toBeGreaterThan(0);

@@ -9,6 +9,8 @@ COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
+# The web app and the backend read the same list of cities.
+COPY cities.json /cities.json
 
 ARG VITE_MAPBOX_ACCESS_TOKEN
 ARG VITE_API_BASE_URL=/api
@@ -40,6 +42,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Backend source
 COPY backend/ .
+COPY cities.json deploy/start.py /
 
 # Frontend build artifacts → Nginx document root
 COPY --from=frontend-build /frontend/dist /var/www/html
@@ -65,4 +68,4 @@ USER appuser
 
 EXPOSE 8080
 
-CMD ["supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
+CMD ["python", "/start.py"]
