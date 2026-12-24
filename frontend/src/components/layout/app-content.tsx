@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "../../lib/utils";
 
 interface AppContentProps extends React.ComponentProps<"main"> {
@@ -12,8 +11,6 @@ const AppContent = ({
   className,
   ...props
 }: AppContentProps) => {
-  const { state, isMobile } = useSidebar();
-
   if (variant === "sidebar") {
     return (
       <main

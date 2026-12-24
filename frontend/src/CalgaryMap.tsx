@@ -1,103 +1,56 @@
-import { useMemo, useEffect, useCallback } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Map from "@/components/Map";
 import { RefreshCw, ArrowLeft, Navigation } from "lucide-react";
 import SplashScreen from "@/components/shared/splash-screen";
 import ErrorScreen from "@/components/shared/error-screen";
-import { useAllRouteLines, useAllStationsByLineSorted } from "@/hooks/queries";
+import { useStations, useTracks } from "@/hooks/queries";
+import { useInitialLocation } from "@/hooks/useUserLocation";
 import { useMapStore } from "@/stores/useMapStore";
 import { MobileHome } from "@/components/mobile-home";
 import MapSearch from "@/components/map/map-search";
-import { MAP_CONSTANTS } from "@/lib/mapbox/constants";
-import type { Station } from "@/types";
 import { useIsMobile } from "@/hooks/use-mobile";
+import type { TrackLine } from "@/types";
+
+const NO_TRACKS: TrackLine[] = [];
 
 const CalgaryMap = () => {
   const isMobile = useIsMobile();
-  const {
-    data: stations,
-    isLoading: stationsLoading,
-    isFetching: stationsFetching,
-    refetch,
-    error,
-  } = useAllStationsByLineSorted();
-  const {
-    data: routeLines,
-    refetch: routeLinesRefetch,
-    isLoading: routeLinesLoading,
-    isFetching: routeLinesFetching,
-  } = useAllRouteLines();
-
-  const isLoading = stationsLoading || routeLinesLoading;
-  const isRefreshing = stationsFetching || routeLinesFetching;
-
+  const queryClient = useQueryClient();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refresh = async () => {
+    setIsRefreshing(true);
+    await queryClient.invalidateQueries();
+    setIsRefreshing(false);
+  };
+  const stationsQuery = useStations();
+  const tracksQuery = useTracks();
+  const { data: stations, error } = stationsQuery;
   const {
     selectedStation,
-    setSelectedStation,
+    trackedVehicle,
     mobileView,
     setMobileView,
-    trackedVehicle,
-    showLiveBuses,
-    showLiveTrains,
-    resetMapToggles,
-    mapInstance,
-    setShowTrainLines,
+    resetMap,
   } = useMapStore();
+  useInitialLocation();
 
-  const handleClearSearch = useCallback(() => {
-    setShowTrainLines(false);
-    mapInstance?.flyTo({
-      center: MAP_CONSTANTS.CENTER,
-      zoom: MAP_CONSTANTS.DEFAULT_ZOOM,
-      pitch: MAP_CONSTANTS.DEFAULT_PITCH,
-      bearing: 0,
-      speed: MAP_CONSTANTS.CAMERA.SPEED,
-      curve: MAP_CONSTANTS.CAMERA.CURVE,
-      essential: true,
-    });
-  }, [mapInstance, setShowTrainLines]);
-
-  // Auto-switch to map view if something is selected/tracked
+  // Following a train or opening a station from the home screen shows the map.
   useEffect(() => {
-    if (isMobile && (selectedStation || trackedVehicle || showLiveBuses || showLiveTrains)) {
-      setMobileView("map");
-    }
-  }, [selectedStation, trackedVehicle, showLiveBuses, showLiveTrains, isMobile, setMobileView]);
-
-  const handleRefresh = () => {
-    refetch();
-    routeLinesRefetch();
-  };
-
-  const handleStationClick = (station: Station) => {
-    setSelectedStation(station);
-  };
-
-  const handleCloseStationInfo = () => {
-    setSelectedStation(null);
-  };
+    if (selectedStation || trackedVehicle) setMobileView("map");
+  }, [selectedStation, trackedVehicle, setMobileView]);
 
   const uniqueStations = useMemo(() => {
-    const allStations = [...(stations?.red || []), ...(stations?.blue || [])];
-    return allStations.filter(
-      (station, index, self) =>
-        index === self.findIndex((s) => s.name === station.name)
-    );
+    const { red = [], blue = [] } = stations ?? {};
+    return [...red, ...blue.filter((s) => !s.shared)];
   }, [stations]);
 
-  const allRouteLines = useMemo(
-    () => [...(routeLines?.red || []), ...(routeLines?.blue || [])],
-    [routeLines]
-  );
-
-  if (isLoading) {
+  if (stationsQuery.isLoading || tracksQuery.isLoading) {
     return (
       <SplashScreen
         steps={[
-          { label: "Loading station data", done: !stationsLoading && !!stations },
-          {
-            label: "Fetching route lines",
-            done: !routeLinesLoading && !!routeLines,
-          },
+          { label: "Loading station data", done: !!stations },
+          { label: "Fetching train lines", done: !!tracksQuery.data },
         ]}
       />
     );
@@ -106,9 +59,9 @@ const CalgaryMap = () => {
   if (error) {
     return (
       <ErrorScreen
-        error={error instanceof Error ? error.message : "An unknown error occurred"}
-        handleRefresh={refetch}
-        refreshing={isLoading}
+        error={error.message}
+        handleRefresh={refresh}
+        refreshing={isRefreshing}
       />
     );
   }
@@ -128,7 +81,7 @@ const CalgaryMap = () => {
             <div className="flex items-center gap-3">
               {/* Back to Home Button on Map View */}
               <button
-                onClick={() => { resetMapToggles(); setMobileView("home"); }}
+                onClick={() => { resetMap(); setMobileView("home"); }}
                 className="p-2.5 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors mr-1"
                 aria-label="Back to home"
               >
@@ -170,13 +123,6 @@ const CalgaryMap = () => {
                     <div className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mt-1">Stations</div>
                   </div>
                   <div className="h-6 xl:h-8 w-px bg-zinc-800"></div>
-                  <div className="text-center hidden xl:block">
-                    <div className="text-2xl font-black text-white leading-none">
-                      {allRouteLines.length}
-                    </div>
-                    <div className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mt-1">Segments</div>
-                  </div>
-                  <div className="h-8 w-px bg-zinc-800 hidden xl:block"></div>
                   <div className="flex items-center gap-2 lg:gap-3 xl:gap-4">
                     <div className="flex items-center gap-1.5 xl:gap-2">
                       <div className="w-2.5 h-2.5 xl:w-3 xl:h-3 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]"></div>
@@ -194,7 +140,7 @@ const CalgaryMap = () => {
                 </div>
 
                 <button
-                  onClick={handleRefresh}
+                  onClick={refresh}
                   disabled={isRefreshing}
                   className="pointer-events-auto bg-zinc-900/90 backdrop-blur-md border border-zinc-800 text-zinc-100 hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 lg:px-3 xl:px-4 py-2 lg:py-2.5 rounded-xl shadow-xl flex items-center gap-2 transition-all active:scale-95"
                 >
@@ -202,26 +148,19 @@ const CalgaryMap = () => {
                     className={`size-3.5 xl:size-4 text-blue-400 ${isRefreshing ? "animate-spin" : ""}`}
                   />
                   <span className="text-xs xl:text-sm font-black uppercase tracking-wider">
-                    {isRefreshing ? "..." : "Sync"}
+                    Sync
                   </span>
                 </button>
               </div>
             </div>
             <MapSearch
-              onClear={handleClearSearch}
               className="w-full rounded-lg shadow-lg"
             />
           </div>
         )}
 
         <div className="absolute inset-0">
-          <Map
-            stations={uniqueStations}
-            routeLines={allRouteLines}
-            selectedStation={selectedStation}
-            onStationSelect={handleStationClick}
-            onCloseStationInfo={handleCloseStationInfo}
-          />
+<Map stations={uniqueStations} tracks={tracksQuery.data ?? NO_TRACKS} />
         </div>
       </div>
     </div>

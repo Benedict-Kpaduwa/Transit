@@ -1,37 +1,28 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import mapboxgl from "mapbox-gl";
 import { MapPin } from "lucide-react";
+import { useMap } from "@/context/map-context";
+import type { LngLat } from "@/types";
 
-import type { LocationFeature } from "@/lib/mapbox/utils";
-import Marker from "@/components/map/map-marker";
+/** The pin on a search result. */
+export function LocationMarker({ at }: { at: LngLat }) {
+  const { map } = useMap();
+  const [element] = useState(() => document.createElement("div"));
+  const [lng, lat] = at;
 
-interface LocationMarkerProps {
-  location: LocationFeature;
-  onClick: (data: LocationFeature | null) => void;
-  isSelected?: boolean;
-}
+  useEffect(() => {
+    if (!map) return;
+    const marker = new mapboxgl.Marker({ element }).setLngLat([lng, lat]).addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [map, element, lng, lat]);
 
-export function LocationMarker({
-  location,
-  onClick,
-  isSelected,
-}: LocationMarkerProps) {
-  return (
-    <Marker
-      longitude={location.geometry.coordinates[0]}
-      latitude={location.geometry.coordinates[1]}
-      data={location}
-      onClick={({ data }) => {
-        onClick(data);
-      }}
-    >
-      <div
-        className={`rounded-full flex items-center justify-center transform transition-all duration-200 text-white shadow-lg size-9 cursor-pointer hover:scale-110 ${
-          isSelected
-            ? "bg-blue-500 ring-4 ring-blue-500/30 scale-110 animate-location-bounce"
-            : "bg-rose-500 hover:bg-rose-600"
-        }`}
-      >
-        <MapPin className="stroke-[2.5px] size-5" />
-      </div>
-    </Marker>
+  return createPortal(
+    <div className="flex size-9 items-center justify-center rounded-full bg-blue-500 text-white shadow-lg ring-4 ring-blue-500/30 animate-location-bounce">
+      <MapPin className="size-5 stroke-[2.5px]" />
+    </div>,
+    element
   );
 }

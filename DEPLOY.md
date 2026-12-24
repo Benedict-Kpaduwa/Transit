@@ -23,7 +23,7 @@ aws ecr create-repository --repository-name calgary-transit --region REGION
 ### 2. Secrets in Parameter Store
 
 ```bash
-for k in CALGARY_APP_TOKEN MAPBOX_ACCESS_TOKEN TRANSIT_API_KEY GOOGLE_API_KEY; do
+for k in MAPBOX_ACCESS_TOKEN TRANSIT_API_KEY; do
   aws ssm put-parameter --region REGION --type SecureString --name /calgary-transit/$k --value "..."
 done
 aws ssm put-parameter --region REGION --type String --name /calgary-transit/DOMAIN --value "transit.example.com"

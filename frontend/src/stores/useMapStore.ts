@@ -1,91 +1,108 @@
 import { create } from "zustand";
-import type { Station } from "@/types";
+import type { Map as MapboxMap } from "mapbox-gl";
+import type { Place, Station } from "@/types";
+import type { Arrival, Coords } from "@/services/api";
 import type { LocationFeature } from "@/lib/mapbox/utils";
 
-interface FocusedVehicle {
-  vehicleId: string;
-  line: "Red" | "Blue";
-  tripId?: string;
-}
+export type BaseMap = "default" | "satellite" | "terrain";
 
-interface TrackedVehicle {
+export interface TrackedVehicle {
   tripId: string;
-  vehicleId: string | null;
   vehicleType: "CTrain" | "Bus";
-  line?: "Red" | "Blue"; // For CTrains
-  routeId?: string; // For fetching route shape
-  routeShortName: string;
+  label: string;
   headsign: string;
-  color?: string;
+  color: string;
 }
 
-interface MapStore {
+const LAYERS_OFF = {
+  showLiveBuses: false,
+  showLiveTrains: false,
+  showBusStops: false,
+  showTrainLines: false,
+};
+
+type LayerKey = keyof typeof LAYERS_OFF;
+
+interface MapStore extends Record<LayerKey, boolean> {
+  toggleLayer: (layer: LayerKey, on?: boolean) => void;
+  resetMap: () => void;
+
+  baseMap: BaseMap;
+  setBaseMap: (baseMap: BaseMap) => void;
+
   selectedStation: Station | null;
   setSelectedStation: (station: Station | null) => void;
-  userLocation: { lat: number; lng: number } | null;
-  setUserLocation: (location: { lat: number; lng: number } | null) => void;
-  focusedVehicle: FocusedVehicle | null;
-  setFocusedVehicle: (vehicle: FocusedVehicle | null) => void;
+  userLocation: Coords | null;
+  setUserLocation: (location: Coords | null) => void;
   trackedVehicle: TrackedVehicle | null;
   setTrackedVehicle: (vehicle: TrackedVehicle | null) => void;
-  // Live vehicle visibility toggles
-  showLiveBuses: boolean;
-  setShowLiveBuses: (show: boolean) => void;
-  showLiveTrains: boolean;
-  setShowLiveTrains: (show: boolean) => void;
-  showBusStops: boolean;
-  setShowBusStops: (show: boolean) => void;
-  showTrainLines: boolean;
-  setShowTrainLines: (show: boolean) => void;
-  // Mobile UI state
-  mobileView: "home" | "map";
-  setMobileView: (view: "home" | "map") => void;
-  resetMapToggles: () => void;
-  // Global Map Instance access
-  mapInstance: mapboxgl.Map | null;
-  setMapInstance: (map: mapboxgl.Map | null) => void;
-  // Search results state
-  selectedLocations: LocationFeature[];
-  setSelectedLocations: (locations: LocationFeature[]) => void;
+  trackArrival: (arrival: Arrival) => void;
   searchResult: LocationFeature | null;
   setSearchResult: (location: LocationFeature | null) => void;
+
+  /** Trip planner: open state, and a destination handed over from the map. */
+  plannerOpen: boolean;
+  setPlannerOpen: (open: boolean) => void;
+  requestedDestination: Place | null;
+  getDirectionsTo: (place: Place) => void;
+  clearRequestedDestination: () => void;
+
+  mobileView: "home" | "map";
+  setMobileView: (view: "home" | "map") => void;
+  mapInstance: MapboxMap | null;
+  setMapInstance: (map: MapboxMap | null) => void;
 }
 
 export const useMapStore = create<MapStore>((set) => ({
+  ...LAYERS_OFF,
+  toggleLayer: (layer, on) =>
+    set((state) => ({ [layer]: on ?? !state[layer] })),
+  resetMap: () =>
+    set({
+      ...LAYERS_OFF,
+      selectedStation: null,
+      trackedVehicle: null,
+      searchResult: null,
+    }),
+
+  baseMap: "default",
+  setBaseMap: (baseMap) => set({ baseMap }),
+
   selectedStation: null,
-  setSelectedStation: (station) => set({ selectedStation: station }),
+  setSelectedStation: (selectedStation) => set({ selectedStation }),
   userLocation: null,
-  setUserLocation: (location) => set({ userLocation: location }),
-  focusedVehicle: null,
-  setFocusedVehicle: (vehicle) => set({ focusedVehicle: vehicle }),
+  setUserLocation: (userLocation) => set({ userLocation }),
   trackedVehicle: null,
-  setTrackedVehicle: (vehicle) => set({ trackedVehicle: vehicle }),
-  // Live vehicle visibility toggles - off by default
-  showLiveBuses: false,
-  setShowLiveBuses: (show) => set({ showLiveBuses: show }),
-  showLiveTrains: false,
-  setShowLiveTrains: (show) => set({ showLiveTrains: show }),
-  showBusStops: false,
-  setShowBusStops: (show) => set({ showBusStops: show }),
-  showTrainLines: false,
-  setShowTrainLines: (show) => set({ showTrainLines: show }),
-  mobileView: "home",
-  setMobileView: (view) => set({ mobileView: view }),
-  resetMapToggles: () => set({
-    showLiveBuses: false,
-    showLiveTrains: false,
-    showBusStops: false,
-    showTrainLines: false,
-    selectedStation: null,
-    trackedVehicle: null,
-    focusedVehicle: null,
-    searchResult: null,
-    selectedLocations: []
-  }),
-  mapInstance: null,
-  setMapInstance: (map) => set({ mapInstance: map }),
-  selectedLocations: [],
-  setSelectedLocations: (locations) => set({ selectedLocations: locations }),
+  setTrackedVehicle: (trackedVehicle) => set({ trackedVehicle }),
+  trackArrival: (arrival) =>
+    set({
+      selectedStation: null,
+      trackedVehicle: {
+        tripId: arrival.trip_id,
+        vehicleType: arrival.vehicle_type,
+        label: arrival.line ?? arrival.route_short_name,
+        headsign: arrival.headsign,
+        color: arrival.color,
+      },
+    }),
   searchResult: null,
-  setSearchResult: (location) => set({ searchResult: location }),
+  setSearchResult: (searchResult) => set({ searchResult }),
+
+  plannerOpen: false,
+  setPlannerOpen: (plannerOpen) => set({ plannerOpen }),
+  requestedDestination: null,
+  getDirectionsTo: (requestedDestination) =>
+    set({
+      requestedDestination,
+      plannerOpen: true,
+      mobileView: "map",
+      selectedStation: null,
+      searchResult: null,
+    }),
+  clearRequestedDestination: () => set({ requestedDestination: null }),
+
+  mobileView: "home",
+  setMobileView: (mobileView) => set({ mobileView }),
+  mapInstance: null,
+  setMapInstance: (mapInstance) => set({ mapInstance }),
 }));

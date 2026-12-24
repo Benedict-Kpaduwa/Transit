@@ -1,523 +1,281 @@
-"""
-Calgary Transit API v3.0
-Clean architecture with proper GTFS data handling
-"""
+"""Calgary Transit API: live vehicles, departures and trip planning."""
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Optional
+from typing import Annotated, Literal, Optional
 
 import uvicorn
 from config import settings
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from services import network
 from services.arrivals_service import (
     get_nearby_stops_with_arrivals,
     get_station_arrivals,
     get_stop_arrivals,
-)
-
-# Import legacy services for backwards compatibility
-from services.calgary_transit import (
-    get_lrt_stations_geojson,
-    get_lrt_stations_sorted_geojson,
-    get_lrt_tracks_from_gtfs,
-    get_stops_geojson,
-    get_stops_with_routes_geojson,
-)
-
-# Import new services
-from services.gtfs_service import (
-    download_static_gtfs,
-    get_route_shape,
-    get_vehicle_positions,
-    is_loaded,
-    load_gtfs_static,
-)
-from services.trip_service import (
-    find_nearby_stops,
-    geocode_location,
-    get_driving_directions,
-    get_walking_directions,
-    plan_trip,
+    nearby_stops,
 )
 from services.ctrain_interpolation import get_interpolated_ctrain_positions
+from services.gtfs_static import CALGARY_TZ, GtfsStore, get_store, keep_current
+from services.mapbox import geocode, get_directions
+from services.realtime import get_alerts, get_vehicle_positions
+from services.trip_service import plan_trip
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+# httpx logs full request URLs, which carry the Mapbox token.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # In the background, so the server answers /health while it loads.
+    task = asyncio.create_task(keep_current())
+    yield
+    task.cancel()
+
 
 app = FastAPI(
     title="Calgary Transit API",
-    version="3.0.0",
-    description="Real-time transit data and trip planning for Calgary Transit",
+    version="4.0.0",
+    description="Live vehicles, departures and trip planning for Calgary Transit",
+    lifespan=lifespan,
 )
-
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"]
 )
 
+Lat = Annotated[float, Query(ge=-90, le=90)]
+Lng = Annotated[float, Query(ge=-180, le=180)]
+VehicleType = Optional[Literal["CTrain", "Bus"]]
 
-@app.on_event("startup")
-async def startup():
-    """Initialize GTFS data on startup"""
-    print("🚀 Starting Calgary Transit API v3.0...")
 
-    import asyncio
+def _now() -> str:
+    return datetime.now(CALGARY_TZ).isoformat()
 
-    async def load_gtfs_background():
-        """Load GTFS data in background so server starts immediately"""
-        try:
-            await download_static_gtfs()
-            await asyncio.to_thread(load_gtfs_static)
-            print("GTFS data loaded!")
-        except Exception as e:
-            print(f"GTFS loading error: {e}")
 
-    asyncio.create_task(load_gtfs_background())
-    print("API started! GTFS data loading in background...")
+def _store() -> GtfsStore:
+    store = get_store()
+    if store is None:
+        raise HTTPException(503, "The transit schedule is still loading")
+    return store
 
+
+def _line(line: Optional[str]) -> Optional[str]:
+    if line is None:
+        return None
+    if line.upper() not in network.LINES:
+        raise HTTPException(400, "line must be RED or BLUE")
+    return line.upper()
 
 
 @app.get("/")
 async def root():
-    """API root with available endpoints"""
     return {
-        "name": "Calgary Transit API",
-        "version": "3.0.0",
-        "status": "ready" if is_loaded() else "loading",
-        "endpoints": {
-            "stop_arrivals": "/arrivals/{stop_id}",
-            "nearby_arrivals": "/arrivals/nearby",
-            "station_arrivals": "/arrivals/station/{station_name}",
-            "ctrains": "/vehicles/ctrains",
-            "buses": "/vehicles/buses",
-            # Trip planning
-            "plan_trip": "/trip/plan",
-            "geocode": "/geocode",
-            "nearby_stops": "/stops/nearby",
-            # Static data
-            "all_stops": "/stops",
-            "all_routes": "/routes",
-            "lrt_tracks": "/lrt/tracks",
-            "lrt_stations": "/lrt/stations",
-            # System
-            "health": "/health",
-            "cache_stats": "/stats",
-        },
+        "name": app.title,
+        "version": app.version,
+        "status": "ready" if get_store() else "loading",
+        "docs": "/docs",
     }
 
 
-# ============================================
-# Real-Time Arrivals (Transit App Style)
-# ============================================
+@app.get("/health")
+async def health():
+    store = get_store()
+    today = datetime.now(CALGARY_TZ).date()
+    return {
+        "status": "healthy" if store else "loading",
+        "gtfs_loaded": store is not None,
+        "schedule_current": bool(store and store.covers(today)),
+        "mapbox_configured": bool(settings.mapbox_access_token),
+        "transit_api_configured": bool(settings.transit_api_key),
+        "timestamp": _now(),
+    }
 
-# NOTE: Static paths must come BEFORE dynamic paths like {stop_id}
-# Otherwise /arrivals/nearby would match /arrivals/{stop_id} with stop_id="nearby"
+
+# ---- Departures -------------------------------------------------------
+# Fixed paths must come before /arrivals/{stop_id}.
 
 
 @app.get("/arrivals/nearby")
 async def arrivals_nearby(
-    lat: float = Query(..., description="Latitude"),
-    lng: float = Query(..., description="Longitude"),
-    radius: float = Query(500, description="Search radius in meters"),
-    limit_stops: int = Query(5, description="Maximum stops to return"),
-    limit_arrivals: int = Query(3, description="Arrivals per stop"),
-    vehicle_type: Optional[str] = Query(None, description="Filter: CTrain or Bus"),
+    lat: Lat,
+    lng: Lng,
+    radius: float = Query(500, gt=0, le=5000),
+    limit_stops: int = Query(5, ge=1, le=50),
+    limit_arrivals: int = Query(3, ge=1, le=20),
+    vehicle_type: VehicleType = None,
 ):
-    """
-    Get nearby stops with their upcoming arrivals.
-    Like the Transit app home screen.
-    """
-    try:
-        return await get_nearby_stops_with_arrivals(
-            latitude=lat,
-            longitude=lng,
-            radius_meters=radius,
-            limit_stops=limit_stops,
-            limit_arrivals_per_stop=limit_arrivals,
-            vehicle_type_filter=vehicle_type,
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Stops around a point with their next departures."""
+    _store()
+    return await get_nearby_stops_with_arrivals(
+        lat, lng, radius, limit_stops, limit_arrivals, vehicle_type
+    )
 
 
 @app.get("/arrivals/station/{station_name:path}")
 async def arrivals_for_station(
     station_name: str,
-    line: Optional[str] = Query(None, description="Filter by line: Red or Blue"),
-    limit: int = Query(10, description="Maximum arrivals"),
+    line: Optional[str] = Query(None, description="Red or Blue"),
+    limit: int = Query(10, ge=1, le=50),
 ):
-    """
-    Get arrivals for a CTrain station by name.
-    Convenience endpoint for LRT stations.
-    """
-    try:
-        result = await get_station_arrivals(
-            station_name=station_name,
-            line=line,
-            limit=limit,
-        )
-
-        if "error" in result:
-            raise HTTPException(status_code=404, detail=result["error"])
-
-        return result
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Departures from every CTrain platform of a station."""
+    _store()
+    result = await get_station_arrivals(station_name, line, limit)
+    if result is None:
+        raise HTTPException(404, f"No CTrain station matches '{station_name}'")
+    return result
 
 
 @app.get("/arrivals/{stop_id}")
 async def arrivals_for_stop(
     stop_id: str,
-    limit: int = Query(10, description="Maximum arrivals to return"),
-    route: Optional[str] = Query(
-        None, description="Filter by route (e.g., '201', '3')"
-    ),
-    vehicle_type: Optional[str] = Query(
-        None, description="Filter by type: CTrain or Bus"
-    ),
+    limit: int = Query(10, ge=1, le=50),
+    route: Optional[str] = None,
+    vehicle_type: VehicleType = None,
 ):
-    """
-    Get real-time arrivals for a specific stop.
-    This is the core "when is my bus/train coming?" endpoint.
-    """
-    try:
-        result = await get_stop_arrivals(
-            stop_id=stop_id,
-            limit=limit,
-            route_filter=route,
-            vehicle_type_filter=vehicle_type,
-        )
-
-        if "error" in result:
-            raise HTTPException(status_code=404, detail=result["error"])
-
-        return result
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Departures from one stop."""
+    _store()
+    result = await get_stop_arrivals(stop_id, limit, route, vehicle_type)
+    if result is None:
+        raise HTTPException(404, f"Stop {stop_id} not found")
+    return result
 
 
-# ============================================
-# Vehicle Tracking
-# ============================================
+# ---- Vehicles and alerts ----------------------------------------------
 
 
 @app.get("/vehicles/ctrains")
-async def get_ctrains(
-    line: Optional[str] = Query(None, description="Filter by line: Red or Blue"),
-    source: Optional[str] = Query(None, description="Data source: gps, interpolated, or auto (default)"),
-):
-    """
-    Get real-time CTrain positions.
-    
-    Note: Calgary Transit doesn't publish CTrain GPS positions in their GTFS-RT feed.
-    By default, we use interpolated positions calculated from trip updates and track geometry.
-    
-    Source options:
-    - auto (default): Use GPS if available, fallback to interpolated
-    - gps: Only use GPS positions (may return empty)
-    - interpolated: Only use interpolated positions
-    """
-    try:
-        use_gps = source in [None, "auto", "gps"]
-        use_interpolated = source in [None, "auto", "interpolated"]
-        
-        vehicles = []
-        data_source = None
-        
-        if use_gps:
-            vehicles = await get_vehicle_positions(vehicle_type="CTrain", line=line)
-            if vehicles:
-                data_source = "gps"
-        
-        if not vehicles and use_interpolated:
-            vehicles = await get_interpolated_ctrain_positions(line=line)
-            data_source = "interpolated"
-        
-        return {
-            "count": len(vehicles),
-            "line_filter": line,
-            "data_source": data_source,
-            "vehicles": vehicles,
-            "timestamp": datetime.now().isoformat(),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/vehicles/buses")
-async def get_buses(
-    route: Optional[str] = Query(None, description="Filter by route number"),
-):
-    """Get real-time bus positions"""
-    try:
-        vehicles = await get_vehicle_positions(vehicle_type="Bus", route_id=route)
-
-        return {
-            "count": len(vehicles),
-            "route_filter": route,
-            "vehicles": vehicles,
-            "timestamp": datetime.now().isoformat(),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/vehicles")
-async def get_all_vehicles(
-    vehicle_type: Optional[str] = Query(None, description="CTrain or Bus"),
-    route: Optional[str] = Query(None, description="Route ID or number"),
-):
-    """Get all real-time vehicle positions"""
-    try:
-        vehicles = await get_vehicle_positions(
-            vehicle_type=vehicle_type,
-            route_id=route,
-        )
-
-        return {
-            "count": len(vehicles),
-            "filters": {
-                "vehicle_type": vehicle_type,
-                "route": route,
-            },
-            "vehicles": vehicles,
-            "timestamp": datetime.now().isoformat(),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# ============================================
-# Trip Planning
-# ============================================
-
-
-@app.get("/trip/plan")
-async def trip_plan_endpoint(
-    origin_lng: float = Query(..., description="Origin longitude"),
-    origin_lat: float = Query(..., description="Origin latitude"),
-    dest_lng: float = Query(..., description="Destination longitude"),
-    dest_lat: float = Query(..., description="Destination latitude"),
-    prefer_lrt: bool = Query(True, description="Prefer CTrain routes"),
-    leave_time: Optional[int] = Query(None, description="Unix timestamp for departure"),
-    arrive_by: Optional[int] = Query(None, description="Unix timestamp for arrival"),
-    accessibility: str = Query("none", description="Accessibility preference: none, strict, or prioritize_step_free"),
-):
-    """
-    Plan a transit trip from origin to destination.
-    
-    Uses Transit API if configured, falls back to GTFS-based routing.
-    Returns walking and transit segments.
-    """
-    try:
-        result = await plan_trip(
-            origin=(origin_lng, origin_lat),
-            destination=(dest_lng, dest_lat),
-            prefer_lrt=prefer_lrt,
-            leave_time=leave_time,
-            arrive_by=arrive_by,
-            accessibility=accessibility,
-        )
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/directions/simple")
-async def directions_simple_endpoint(
-    origin_lng: float = Query(..., description="Origin longitude"),
-    origin_lat: float = Query(..., description="Origin latitude"),
-    dest_lng: float = Query(..., description="Destination longitude"),
-    dest_lat: float = Query(..., description="Destination latitude"),
-    mode: str = Query("driving", description="driving or walking"),
-):
-    """
-    Point-to-point directions for the Drive / Walk tabs of the trip planner.
-    Thin Mapbox Directions passthrough: returns duration, distance and a
-    road-following GeoJSON LineString.
-    """
-    try:
-        origin = (origin_lng, origin_lat)
-        destination = (dest_lng, dest_lat)
-        if mode == "walking":
-            result = await get_walking_directions(origin, destination)
-        else:
-            result = await get_driving_directions(origin, destination)
-
-        if not result:
-            return {"success": False, "error": "No route found"}
-
-        return {
-            "success": True,
-            "mode": mode,
-            "distance": result.get("distance_meters"),
-            "duration": result.get("duration_seconds"),
-            "geometry": result.get("geometry"),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/geocode")
-async def geocode_endpoint(
-    q: str = Query(..., description="Address or place to search"),
-    proximity_lng: Optional[float] = Query(
-        None, description="Longitude for proximity bias"
-    ),
-    proximity_lat: Optional[float] = Query(
-        None, description="Latitude for proximity bias"
-    ),
-):
-    """Geocode an address or place name"""
-    try:
-        proximity = None
-        if proximity_lng and proximity_lat:
-            proximity = (proximity_lng, proximity_lat)
-
-        results = await geocode_location(q, proximity)
-        return {
-            "query": q,
-            "results": results,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/stops/nearby")
-async def nearby_stops_endpoint(
-    lat: float = Query(..., description="Latitude"),
-    lng: float = Query(..., description="Longitude"),
-    radius: float = Query(1000, description="Search radius in meters"),
-    limit: int = Query(10, description="Maximum stops"),
-    vehicle_type: Optional[str] = Query(None, description="CTrain or Bus"),
-):
-    """Find transit stops near a location"""
-    try:
-        stops = find_nearby_stops(
-            latitude=lat,
-            longitude=lng,
-            radius_meters=radius,
-            limit=limit,
-            vehicle_type=vehicle_type,
-        )
-        return {
-            "location": {"lat": lat, "lng": lng},
-            "radius_meters": radius,
-            "stops": stops,
-            "count": len(stops),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# ============================================
-# Static Data
-# ============================================
-
-
-@app.get("/stops")
-async def all_stops(
-    transit_type: str = Query("BUS", description="BUS or LRT"),
-    with_routes: bool = Query(False, description="Include route info"),
-):
-    """Get all transit stops"""
-    try:
-        if transit_type.upper() == "LRT":
-            return await get_lrt_stations_geojson()
-        elif with_routes:
-            return await get_stops_with_routes_geojson()
-        else:
-            return await get_stops_geojson()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-
-
-
-
-
-
-@app.get("/routes/{route_id}/shape")
-async def route_shape(
-    route_id: str,
-    direction: Optional[int] = Query(None, description="Direction ID (0 or 1)"),
-):
-    """
-    Get the shape/geometry for a specific route as GeoJSON.
-    Useful for drawing route lines on a map.
-    """
-    shape = get_route_shape(route_id, direction)
-    if not shape:
-        raise HTTPException(status_code=404, detail=f"Shape for route {route_id} not found")
-    return shape
-
-
-# ============================================
-# LRT Specific Endpoints
-# ============================================
-
-
-@app.get("/lrt/stations")
-async def lrt_stations():
-    """Get all LRT stations"""
-    try:
-        return await get_lrt_stations_geojson()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/lrt/stations/sorted")
-async def lrt_stations_sorted(
-    line: Optional[str] = Query(None, description="RED or BLUE"),
-):
-    """Get LRT stations in route order"""
-    try:
-        return await get_lrt_stations_sorted_geojson(line.upper() if line else None)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/lrt/tracks")
-async def lrt_tracks(
-    line: Optional[str] = Query(None, description="RED or BLUE"),
-):
-    """Get LRT track geometry"""
-    try:
-        return await get_lrt_tracks_from_gtfs(line)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-
-
-# ============================================
-# System Endpoints
-# ============================================
-
-
-@app.get("/health")
-async def health():
-    """Health check"""
+async def get_ctrains(line: Optional[str] = Query(None, description="Red or Blue")):
+    """CTrain positions, worked out from predicted stop times (there is no GPS feed)."""
+    vehicles = await get_interpolated_ctrain_positions(line)
     return {
-        "status": "healthy" if is_loaded() else "loading",
-        "gtfs_loaded": is_loaded(),
-        "mapbox_configured": bool(settings.mapbox_access_token),
-        "timestamp": datetime.now().isoformat(),
+        "count": len(vehicles),
+        "line_filter": line,
+        "data_source": "interpolated",
+        "vehicles": vehicles,
+        "timestamp": _now(),
     }
 
 
+@app.get("/vehicles/buses")
+async def get_buses(route: Optional[str] = None):
+    """Live bus GPS positions."""
+    vehicles = await get_vehicle_positions("Bus", route)
+    return {
+        "count": len(vehicles),
+        "route_filter": route,
+        "vehicles": vehicles,
+        "timestamp": _now(),
+    }
 
 
+@app.get("/alerts")
+async def alerts():
+    """Service alerts in effect now."""
+    found = await get_alerts()
+    if found is None:
+        raise HTTPException(503, "Service alerts are unavailable right now")
+    return {"count": len(found), "alerts": found, "timestamp": _now()}
+
+
+# ---- Trip planning ----------------------------------------------------
+
+
+@app.get("/trip/plan")
+async def trip_plan(
+    origin_lng: Lng,
+    origin_lat: Lat,
+    dest_lng: Lng,
+    dest_lat: Lat,
+    leave_time: Optional[int] = Query(None, description="Unix time to leave at"),
+    arrive_by: Optional[int] = Query(None, description="Unix time to arrive by"),
+    accessibility: Literal["none", "strict", "prioritize_step_free"] = "none",
+):
+    """Transit options between two points, best first."""
+    return await plan_trip(
+        (origin_lng, origin_lat), (dest_lng, dest_lat), leave_time, arrive_by, accessibility
+    )
+
+
+@app.get("/directions/simple")
+async def directions_simple(
+    origin_lng: Lng,
+    origin_lat: Lat,
+    dest_lng: Lng,
+    dest_lat: Lat,
+    mode: Literal["driving", "walking"] = "driving",
+):
+    """Turn-by-turn directions for driving or walking the whole way."""
+    route = await get_directions((origin_lng, origin_lat), (dest_lng, dest_lat), mode)
+    if route is None:
+        return {"success": False, "error": "No route found"}
+    return {"success": True, "mode": mode, **route}
+
+
+@app.get("/geocode")
+async def geocode_endpoint(q: str = Query(..., min_length=1, max_length=200)):
+    """Find stations, stops, addresses and places."""
+    try:
+        return {"query": q, "results": await geocode(get_store(), q)}
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(503, str(e)) from None
+
+
+# ---- Network ----------------------------------------------------------
+
+
+@app.get("/stops/nearby")
+async def stops_nearby(
+    lat: Lat,
+    lng: Lng,
+    radius: float = Query(1000, gt=0, le=5000),
+    limit: int = Query(10, ge=1, le=100),
+    vehicle_type: VehicleType = None,
+):
+    found = nearby_stops(_store(), lat, lng, radius, vehicle_type)[:limit]
+    return {
+        "location": {"lat": lat, "lng": lng},
+        "radius_meters": radius,
+        "stops": found,
+        "count": len(found),
+    }
+
+
+@app.get("/stops")
+def all_stops():
+    """Every bus stop with the routes that serve it, as GeoJSON."""
+    return network.bus_stops(_store())
+
+
+@app.get("/routes/{route_id}/shape")
+def route_shape(route_id: str, direction: Optional[int] = Query(None, ge=0, le=1)):
+    """A route's path as GeoJSON, both directions unless one is given."""
+    shape = network.route_shape(_store(), route_id, direction)
+    if shape is None:
+        raise HTTPException(404, f"Route {route_id} not found")
+    return shape
+
+
+@app.get("/lrt/stations")
+def lrt_stations():
+    """One feature per CTrain station."""
+    return network.stations(_store())
+
+
+@app.get("/lrt/stations/sorted")
+def lrt_stations_sorted(line: Optional[str] = Query(None, description="RED or BLUE")):
+    """Stations in order along each line."""
+    return network.stations_by_line(_store(), _line(line))
+
+
+@app.get("/lrt/tracks")
+def lrt_tracks(line: Optional[str] = Query(None, description="RED or BLUE")):
+    """CTrain track geometry, one feature per line and direction."""
+    return network.tracks(_store(), _line(line))
 
 
 if __name__ == "__main__":
