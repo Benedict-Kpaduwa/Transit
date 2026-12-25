@@ -9,5 +9,10 @@ protobuf==7.37.1
 numpy==2.5.5
 pandas==2.3.3
 polyline==2.0.5
+pywebpush==2.5.0
+# What pywebpush brings, held still too.
+cryptography==51.0.1
+http_ece==1.2.3
+py-vapid==1.9.6
 # Alberta's UTC offset changed in 2026; older data shifts winter times by an hour.
 tzdata==2026.6

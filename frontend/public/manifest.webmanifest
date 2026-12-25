@@ -9,6 +9,10 @@
   "background_color": "#09090b",
   "theme_color": "#09090b",
   "categories": ["travel", "navigation"],
+  "shortcuts": [
+    { "name": "To work", "url": "/#commute=work", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Home", "url": "/#commute=home", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

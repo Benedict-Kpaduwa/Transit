@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# The key and its password: losing the key means never updating the app again,
+# and leaking it lets others pretend to be you.
+signing.properties
+*.jks
+*.keystore

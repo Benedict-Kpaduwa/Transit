@@ -120,12 +120,14 @@ export interface City {
   /** Requests received, by path. */
   calls: URL[];
   alerts: object[];
+  /** Bodies posted, by path. */
+  posts: Record<string, unknown[]>;
 }
 
 export async function build(context: BrowserContext): Promise<City> {
   const now = Math.floor(Date.now() / 1000);
   const trip = plannedTrip(now);
-  const city: City = { trip, live: liveTrip(trip, now), calls: [], alerts: [] };
+  const city: City = { trip, live: liveTrip(trip, now), calls: [], alerts: [], posts: {} };
 
   const arrival = (stop: string, name: string, minutes: number) => ({
     trip_id: `${stop}-${minutes}`,
@@ -156,6 +158,20 @@ export async function build(context: BrowserContext): Promise<City> {
     timestamp: now,
     ...(bus ? {} : { shape_id: "S1", shape_distance: 1000 }),
   });
+
+  const journey = {
+    leave_at: now + 1200,
+    arrive_at: now + 3000,
+    late: false,
+    rides: [
+      {
+        trip_id: "T1", name: "Red Line", route_short_name: "201", line: "Red",
+        vehicle_type: "CTrain", color: "#DC143C", headsign: "Gamma",
+        from: "Alpha Station", to: "Gamma Station",
+        departs: now + 1380, arrives: now + 2880, scheduled: now + 1200, realtime: true,
+      },
+    ],
+  };
 
   const answer = (url: URL): object | null => {
     const path = decodeURIComponent(url.pathname.replace(/^\/api\/\w+/, ""));
@@ -227,6 +243,17 @@ export async function build(context: BrowserContext): Promise<City> {
           ],
           departures: Array.from({ length: 40 }, (_, i) => [now + (i + 1) * 900, 0]),
         };
+      case "/commute/options":
+        return {
+          options: [
+            { way: { time: "09:00", rides: [{ from_stop: "A", to_stop: "C" }], walks: [180, 120] }, journey },
+          ],
+        };
+      case "/commute/next":
+        return {
+          direction: "work", target: now + 3600, outdated: false, journey, cancelled: null,
+          alerts: [{ id: "9", title: "Delays", description: "Expect delays.", routes: ["201"] }],
+        };
       case "/trip/plan":
         return { success: true, source: "transit_api", routes: [city.trip] };
       case "/directions/simple":
@@ -238,6 +265,10 @@ export async function build(context: BrowserContext): Promise<City> {
   await context.route(/\/api\//, async (route) => {
     const url = new URL(route.request().url());
     city.calls.push(url);
+    if (route.request().method() === "POST") {
+      const path = url.pathname.replace(/^\/api\/\w+/, "");
+      (city.posts[path] ??= []).push(route.request().postDataJSON());
+    }
     const body = answer(url);
     await (body ? route.fulfill({ json: body }) : route.fulfill({ status: 404, json: {} }));
   });

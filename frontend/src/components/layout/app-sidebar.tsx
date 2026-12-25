@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import {
   AlertTriangle,
+  Briefcase,
   Bus,
   CheckCircle2,
   Clock,
@@ -23,6 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { CityPicker } from "@/components/city-picker";
+import CommuteCard from "@/components/commute-card";
 import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
 import { Button } from "@/components/ui/button";
@@ -285,6 +287,9 @@ const AppSidebar = () => {
           </div>
         </div>
 
+        <Section icon={Briefcase} title="My commute">
+          <CommuteCard />
+        </Section>
         {status.alerts.length > 0 && (
           <Section icon={AlertTriangle} title="Service alerts">
             <div className="max-h-60 divide-y divide-sidebar-border overflow-y-auto">

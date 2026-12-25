@@ -1,5 +1,6 @@
 import type { TimeMode, TravelMode } from "@/hooks/useTripPlanner";
 import { linkCity } from "@/lib/city";
+import type { Direction } from "@/services/api";
 import type { Place } from "@/types";
 
 /**
@@ -9,6 +10,8 @@ import type { Place } from "@/types";
 export type SharedView =
   | { kind: "station"; name: string }
   | { kind: "stop"; id: string }
+  /** From a notification: the reader's own commute. Means nothing to anyone else. */
+  | { kind: "commute"; direction: Direction }
   | {
       kind: "trip";
       /** Left out when it was the sender's own location. */
@@ -36,6 +39,7 @@ export function writeHash(view: SharedView | null): string {
   const params = new URLSearchParams();
   if (view.kind === "station") params.set("station", view.name);
   else if (view.kind === "stop") params.set("stop", view.id);
+  else if (view.kind === "commute") params.set("commute", view.direction);
   else {
     if (view.from) params.set("from", writePlace(view.from));
     params.set("to", writePlace(view.to));
@@ -52,6 +56,8 @@ export function readHash(hash: string): SharedView | null {
   if (station) return { kind: "station", name: station };
   const stop = params.get("stop");
   if (stop) return { kind: "stop", id: stop };
+  const direction = params.get("commute");
+  if (direction === "work" || direction === "home") return { kind: "commute", direction };
   const to = readPlace(params.get("to"));
   if (!to) return null;
   const mode = params.get("mode");

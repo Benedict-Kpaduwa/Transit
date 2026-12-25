@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Transit Live</string>
+    <string name="to_work">To work</string>
+    <string name="to_home">Home</string>
+    <color name="background">#09090B</color>
+    <color name="brand">#DC143C</color>
+    <style name="Launch" parent="@android:style/Theme.Translucent.NoTitleBar" />
+</resources>

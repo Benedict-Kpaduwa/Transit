@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bell, BellRing, Check, Share2, Star } from "lucide-react";
 import { linkTo, type SharedView } from "@/lib/share-link";
-import { askToNotify } from "@/lib/notify";
+import { enablePush } from "@/lib/push";
 import { cn } from "@/lib/utils";
 import { useIsSaved, useSavedStore, type SavedRoute, type SavedStop } from "@/stores/useSavedStore";
 
@@ -81,7 +81,7 @@ export function WatchRouteButton({
       type="button"
       onClick={() => {
         toggle(route);
-        if (!watched) void askToNotify();
+        if (!watched) void enablePush();
       }}
       aria-pressed={watched}
       className={cn("flex items-center justify-center gap-1.5", className)}

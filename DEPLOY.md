@@ -100,6 +100,10 @@ The first deploy also installs the compose file and Caddyfile on the instance.
 3. Update `API_BASE_URL` (Release) in `ios/project.yml` to `https://DOMAIN/api` and ship an app build. Keep the DigitalOcean app running until old app versions are gone.
 4. Destroy the DigitalOcean app and registry (`doctl apps delete <id>`, `doctl registry delete calgary-transit`).
 
+## Android app
+
+`android/setup-signing.sh` makes the app's signing key and adds it to `frontend/public/.well-known/assetlinks.json`. Deploy that file before giving the app to anyone: without it the app shows the browser's address bar. See [android/README.md](android/README.md).
+
 ## Local Docker Build
 
 ```bash
@@ -118,7 +122,9 @@ docker compose --env-file .compose.env logs -f app
 docker compose --env-file .compose.env ps
 ```
 
-**History.** Punctuality data is in the `app_data` Docker volume, which survives deployments but not the loss of the instance. Nothing else is stored.
+**History.** Punctuality data is in the `app_data` Docker volume, which survives deployments but not the loss of the instance. Beside it are the notification subscriptions (`push-*.sqlite3`) and `push-key.pem`, the key that signs notifications. It is made on the first start. If it is lost, each browser stops getting notifications until the app is next opened there.
+
+To keep all of this through the loss of the instance, take daily snapshots of its disk: in the EC2 console, under **Lifecycle Manager**, create an EBS snapshot policy for the instance's volume that runs daily and keeps 7.
 
 **Alerts.** `.github/workflows/uptime.yml` checks the site every 15 minutes. It fails, and GitHub emails you, when the site is down, the schedule has expired, live times are over 10 minutes old, or browsers reported more than 20 crashes in an hour. GitHub pauses scheduled workflows after 60 days without a commit, and can run them late.
 

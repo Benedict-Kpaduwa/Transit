@@ -86,11 +86,12 @@ def _window(store: GtfsStore, start: int, end: int) -> _Window:
     if "trip_service" not in store.cache:
         ids = {s: i for i, s in enumerate({t.service_id for t in store.trip_list})}
         store.cache["service_no"] = ids
-        store.cache["trip_service"] = np.array([ids[t.service_id] for t in store.trip_list])
         same = np.zeros(len(store.st_trip), bool)
         same[:-1] = (store.st_trip[:-1] == store.st_trip[1:]) & (store.st_trip[:-1] >= 0)
         same[:-1] &= (store.st_stop[:-1] >= 0) & (store.st_stop[1:] >= 0)
         store.cache["has_next"] = same
+        # Last, because other threads take it to mean that all of these are here.
+        store.cache["trip_service"] = np.array([ids[t.service_id] for t in store.trip_list])
 
     first = datetime.fromtimestamp(start, LOCAL_TZ).date() - timedelta(days=1)
     parts = []
