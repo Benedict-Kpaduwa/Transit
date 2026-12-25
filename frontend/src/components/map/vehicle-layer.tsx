@@ -1,3 +1,4 @@
+import { inkOn } from "@/lib/ink";
 import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import { CITY } from "@/lib/city";
@@ -59,6 +60,7 @@ function createEntry(vehicle: MapVehicle, onClick: () => void): Entry {
   // The root is positioned with a transform; style only what's inside it.
   const root = document.createElement("button");
   root.type = "button";
+  root.tabIndex = -1; // MapList is the keyboard's way to them
   root.className = `vehicle-marker no-press is-${vehicle.vehicleType === "Bus" ? "bus" : "train"}`;
   root.innerHTML = `
     <span class="vehicle-marker__heading"></span>
@@ -132,12 +134,8 @@ export default function VehicleLayer({ map, vehicles, trackedTripId, onSelect }:
     const current = entries.current;
     const container = map.getContainer();
     const place = () => placeAll(map, current);
-    const updateDetail = () => {
-      const far = map.getZoom() < DETAIL_ZOOM;
-      container.classList.toggle("vehicles-far", far);
-      // Hundreds of dots would bury everything else in the tab order.
-      current.forEach(({ root }) => (root.tabIndex = far ? -1 : 0));
-    };
+    const updateDetail = () =>
+      container.classList.toggle("vehicles-far", map.getZoom() < DETAIL_ZOOM);
     const unsubscribe = vehicleAnimator.subscribe(place);
     updateDetail();
     map.on("render", place);
@@ -165,12 +163,12 @@ export default function VehicleLayer({ map, vehicles, trackedTripId, onSelect }:
       let entry = current.get(vehicle.id);
       if (!entry) {
         entry = createEntry(vehicle, () => onSelect(vehicle.id));
-        entry.root.tabIndex = map.getZoom() < DETAIL_ZOOM ? -1 : 0;
         map.getCanvasContainer().append(entry.root);
         current.set(vehicle.id, entry);
       }
       const { root, label } = entry;
       root.style.setProperty("--vehicle-color", vehicle.color);
+      root.style.setProperty("--vehicle-ink", inkOn(vehicle.color));
       root.classList.toggle("is-tracked", vehicle.tripId === trackedTripId);
       root.setAttribute(
         "aria-label",

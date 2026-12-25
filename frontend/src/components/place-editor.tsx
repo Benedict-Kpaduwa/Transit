@@ -1,3 +1,4 @@
+import { usePanelFocus } from "@/hooks/usePanelFocus";
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useGeocode } from "@/hooks/queries";
@@ -10,30 +11,37 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
   const query = useDebounce(text, 300);
   const { data: results, isFetching, isError } = useGeocode(query, true);
   const current = useSavedStore((s) => s[slot]);
+  const panel = usePanelFocus<HTMLFormElement>("edit", onDone, `[data-opens="place-${slot}"]`);
   const setPlace = useSavedStore((s) => s.setPlace);
   return (
     <form
+      {...panel}
+      aria-label={`Set ${slot}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (!results?.length) return;
         setPlace(slot, { name: results[0].name, coordinates: results[0].coordinates });
         onDone();
       }}
-      className="rounded-xl border border-zinc-500/30 p-2"
+      className="rounded-xl border border-zinc-500/30 p-2 outline-none"
     >
       <div className="flex items-center gap-1">
         <input
+          type="text"
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-label={`Address for ${slot}`}
           placeholder={current?.name ?? `Where is ${slot}?`}
-          className="min-w-0 flex-1 rounded-lg bg-zinc-500/10 px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          className="min-w-0 flex-1 rounded-lg bg-zinc-500/10 px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <button type="button" onClick={onDone} className="p-2 text-zinc-600 dark:text-zinc-400" aria-label="Cancel">
           <X className="size-4" />
         </button>
       </div>
+      <p role="status" className="sr-only">
+        {query.trim().length >= 2 && results && !isFetching && `${results.length} places found`}
+      </p>
       {query.trim().length >= 2 && (
         <ul className="mt-1">
           {results?.slice(0, 5).map((r, i) => (
@@ -65,7 +73,7 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
             setPlace(slot, null);
             onDone();
           }}
-          className="mt-1 px-2 text-xs text-red-500"
+          className="mt-1 p-2 text-xs text-red-700 dark:text-red-400"
         >
           Remove {slot}
         </button>

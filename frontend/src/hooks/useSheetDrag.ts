@@ -1,7 +1,5 @@
+import { prefersReducedMotion } from "@/lib/motion";
 import { useCallback, useRef, useState } from "react";
-
-export const prefersReducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Momentum projection (Apple's `project()` from Designing Fluid Interfaces). */
 const project = (velocity: number, decelerationRate = 0.998) =>

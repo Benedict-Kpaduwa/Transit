@@ -1,3 +1,4 @@
+import { usePanelFocus } from "@/hooks/usePanelFocus";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import mapboxgl from "mapbox-gl";
@@ -10,11 +11,14 @@ interface PopupProps {
   /** Stay attached to this moving vehicle. */
   followId?: string;
   offset?: number;
+  /** What it's about, for screen readers. */
+  label: string;
+  onClose: () => void;
   children: React.ReactNode;
 }
 
 /** React content in a Mapbox popup. The parent decides when it closes. */
-export default function Popup({ at, followId, offset = 16, children }: PopupProps) {
+export default function Popup({ at, followId, offset = 16, label, onClose, children }: PopupProps) {
   const { map } = useMap();
   const [container] = useState(() => document.createElement("div"));
   const popupRef = useRef<mapboxgl.Popup | null>(null);
@@ -52,5 +56,13 @@ export default function Popup({ at, followId, offset = 16, children }: PopupProp
     return vehicleAnimator.subscribe(follow);
   }, [followId, lng, lat]);
 
-  return createPortal(children, container);
+  // After the effects above: it can't take focus until it's on the page.
+  const panel = usePanelFocus<HTMLDivElement>("popup", onClose);
+
+  return createPortal(
+    <div {...panel} role="dialog" aria-label={label}>
+      {children}
+    </div>,
+    container
+  );
 }

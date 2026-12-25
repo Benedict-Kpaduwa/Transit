@@ -37,7 +37,7 @@ test("guided from the front door to the destination", async ({ page, context, ci
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: START.lat, longitude: START.lng, accuracy: 10 });
   await openMap(page, link());
-  await page.getByRole("button", { name: /11 min/ }).click();
+  await page.getByRole("button", { name: /11 min.*Direct/ }).click();
   await page.getByRole("button", { name: "Start trip" }).click();
 
   const now = page.getByRole("status").filter({ hasText: /./ });
@@ -65,7 +65,7 @@ test("a cancelled train offers another way", async ({ page, context, city }) => 
   await context.setGeolocation({ latitude: START.lat, longitude: START.lng });
   city.live!.cancelled = true;
   await openMap(page, link());
-  await page.getByRole("button", { name: /11 min/ }).click();
+  await page.getByRole("button", { name: /11 min.*Direct/ }).click();
   await page.getByRole("button", { name: "Start trip" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "cancelled" })).toBeVisible();
   const before = city.calls.filter((u) => u.pathname === "/api/calgary/trip/plan").length;

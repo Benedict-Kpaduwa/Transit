@@ -15,7 +15,7 @@ const ErrorScreen = ({
   refreshing,
 }: ErrorScreenProps) => {
   return (
-    <div className="fixed inset-0 z-50 bg-[#0a0a0f] flex items-center justify-center p-6 overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#0a0a0f] flex justify-center overflow-y-auto p-6">
       {/* Background effects */}
       <div className="absolute inset-0 opacity-20">
         <div
@@ -32,7 +32,7 @@ const ErrorScreen = ({
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-red-500/10 rounded-full blur-[120px]" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-zinc-500/10 rounded-full blur-[120px]" />
 
-      <div className="relative z-10 max-w-md w-full">
+      <div className="relative z-10 m-auto max-w-md w-full">
         {/* Card */}
         <div className="bg-zinc-900/80 backdrop-blur-xl rounded-2xl border border-zinc-800 shadow-2xl overflow-hidden">
           {/* Top accent */}
@@ -50,18 +50,18 @@ const ErrorScreen = ({
             </div>
 
             {/* Title */}
-            <div className="text-center mb-6">
-              <h2 className="text-2xl font-bold text-white mb-2">
+            <div role="alert" className="text-center mb-6">
+              <h1 className="text-2xl font-bold text-white mb-2">
                 Connection Failed
-              </h2>
-              <p className="text-zinc-500 text-sm">
+              </h1>
+              <p className="text-zinc-400 text-sm">
                 Unable to reach the {CITY.name} server
               </p>
             </div>
 
             {/* Error message */}
             <div className="bg-zinc-800/50 rounded-xl p-4 mb-6 border border-zinc-700/50">
-              <p className="text-red-400/90 text-sm font-mono break-all">
+              <p className="text-red-300 text-sm font-mono break-all">
                 {error}
               </p>
             </div>
@@ -69,12 +69,12 @@ const ErrorScreen = ({
             {/* Server info */}
             <div className="bg-zinc-800/30 rounded-xl p-4 mb-6 space-y-3">
               <div className="flex items-center gap-3 text-zinc-400">
-                <Server className="w-4 h-4 text-zinc-500" />
+                <Server className="w-4 h-4 text-zinc-400" />
                 <code className="text-xs bg-zinc-900/50 px-2 py-1 rounded text-zinc-300">
                   {API_URL}
                 </code>
               </div>
-              <div className="flex items-center gap-3 text-zinc-500 text-xs">
+              <div className="flex items-center gap-3 text-zinc-400 text-xs">
                 <Wifi className="w-4 h-4" />
                 <span>Ensure the backend server is running</span>
               </div>
@@ -85,7 +85,7 @@ const ErrorScreen = ({
               <button
                 onClick={handleRefresh}
                 disabled={refreshing}
-                className="w-full bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 disabled:from-red-500/50 disabled:to-red-600/50 text-white font-semibold px-6 py-3.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 group shadow-lg shadow-red-500/20"
+                className="w-full bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 disabled:from-red-900 disabled:to-red-900 text-white font-semibold px-6 py-3.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 group shadow-lg shadow-red-500/20"
               >
                 <RefreshCw
                   className={`w-5 h-5 ${
@@ -107,10 +107,10 @@ const ErrorScreen = ({
 
           {/* Bottom info */}
           <div className="px-8 py-4 bg-zinc-900/50 border-t border-zinc-800">
-            <p className="text-zinc-600 text-xs text-center">
+            <p className="text-zinc-400 text-xs text-center">
               Or try another city: <CityPicker className="text-zinc-400" />
             </p>
-            <p className="mt-2 text-zinc-600 text-xs text-center">
+            <p className="mt-2 text-zinc-400 text-xs text-center">
               If the problem persists, check your network connection or contact
               support
             </p>

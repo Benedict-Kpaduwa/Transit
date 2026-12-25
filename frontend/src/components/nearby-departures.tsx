@@ -1,3 +1,4 @@
+import Loading from "@/components/shared/loading";
 import { Loader2, LocateFixed, MapPin } from "lucide-react";
 import DepartureRow from "@/components/departure-row";
 import { useNearbyArrivals } from "@/hooks/queries";
@@ -37,7 +38,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
     );
   }
   if (isLoading) {
-    return <Loader2 className="mx-auto my-4 size-4 animate-spin text-zinc-600 dark:text-zinc-400" />;
+    return <Loading label="Loading departures" className="mx-auto my-4" />;
   }
   if (!stops?.length) {
     return (
@@ -56,7 +57,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
           <div className="mb-1 flex items-center gap-1.5 px-2 text-xs">
             <MapPin className="size-3 shrink-0 text-zinc-600 dark:text-zinc-400" />
             <span className="min-w-0 flex-1 truncate font-medium">{stop.stop_name}</span>
-            <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
+            <span className="text-xs text-zinc-600 dark:text-zinc-400">
               {formatDistance(stop.distance_meters)}
             </span>
           </div>
@@ -68,7 +69,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
             />
           ))}
           {!arrivals.length && (
-            <p className="px-2 text-[11px] text-zinc-600 dark:text-zinc-400">No departures soon</p>
+            <p className="px-2 text-xs text-zinc-600 dark:text-zinc-400">No departures soon</p>
           )}
         </div>
       ))}

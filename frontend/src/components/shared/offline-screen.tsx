@@ -18,7 +18,7 @@ export default function OfflineScreen({
   }, [onRetry]);
 
   return (
-    <main className="dark fixed inset-0 z-50 overflow-y-auto bg-zinc-950 text-white">
+    <div className="dark fixed inset-0 z-50 overflow-y-auto bg-zinc-950 text-white">
       <div className="mx-auto max-w-md space-y-4 p-5 pt-safe-4">
         <header className="flex items-center gap-3">
           <WifiOff className="size-6 shrink-0 text-amber-400" aria-hidden />
@@ -51,6 +51,6 @@ export default function OfflineScreen({
           </section>
         ))}
       </div>
-    </main>
+    </div>
   );
 }

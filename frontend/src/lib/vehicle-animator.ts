@@ -19,6 +19,7 @@
  * - Teleports (vehicle reassigned across the city) snap instead of gliding.
  */
 
+import { prefersReducedMotion } from "@/lib/motion";
 import { headingBetween, type TrackPath } from "@/lib/track-path";
 
 /** Where a vehicle is on its track, in metres from the start. */
@@ -131,8 +132,9 @@ class VehicleAnimator {
 
       const current = this.interpolate(existing, now);
 
-      // Teleport guard: don't glide across the city.
-      if (Math.abs(dLng) > SNAP_DISTANCE_DEG || Math.abs(dLat) > SNAP_DISTANCE_DEG) {
+      // Teleport guard: don't glide across the city, nor at all for readers
+      // who have asked their device for less movement.
+      if (prefersReducedMotion() || Math.abs(dLng) > SNAP_DISTANCE_DEG || Math.abs(dLat) > SNAP_DISTANCE_DEG) {
         this.anims.set(t.id, this.parked(t, reportedBearing ?? current.bearing, now));
         continue;
       }

@@ -1,3 +1,4 @@
+import { usePanelFocus } from "@/hooks/usePanelFocus";
 import { CITY } from "@/lib/city";
 import { ChevronRight, Navigation, X } from "lucide-react";
 import type { Planner } from "@/hooks/useTripPlanner";
@@ -15,9 +16,15 @@ export default function TripPlanner({
   guide: TripGuide;
 }) {
   const guiding = !!guide.guidance;
+  const panel = usePanelFocus<HTMLElement>(
+    planner.isOpen && (guiding ? "guide" : planner.showSteps ? "steps" : "form"),
+    () => planner.setOpen(false),
+    '[data-opens="planner"]'
+  );
   if (!planner.isOpen) {
     return (
       <button
+        data-opens="planner"
         onClick={() => planner.setOpen(true)}
         className="group absolute right-20 top-4 z-20 flex w-72 items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/95 px-4 py-3 text-left shadow-xl backdrop-blur-xl hover:bg-zinc-800/95 xl:w-80"
       >
@@ -32,7 +39,7 @@ export default function TripPlanner({
             {guide.guidance?.detail ?? `Directions with ${CITY.agency}`}
           </span>
         </span>
-        <ChevronRight className="ml-auto size-5 text-zinc-500 transition-transform group-hover:translate-x-1" />
+        <ChevronRight className="ml-auto size-5 text-zinc-400 transition-transform group-hover:translate-x-1" />
       </button>
     );
   }
@@ -40,7 +47,8 @@ export default function TripPlanner({
   return (
     <section
       aria-label="Trip planner"
-      className="absolute right-20 top-4 z-20 flex max-h-[calc(100%-2rem)] w-[360px] max-w-[calc(100%-7rem)] flex-col rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-xl backdrop-blur-xl"
+      {...panel}
+      className="absolute right-20 top-4 z-20 flex max-h-[calc(100%-2rem)] w-[360px] max-w-[calc(100%-7rem)] flex-col rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-xl outline-none backdrop-blur-xl short:overflow-y-auto"
     >
       <header className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
         {planner.showSteps && !guiding ? (
@@ -48,7 +56,7 @@ export default function TripPlanner({
         ) : (
           <Navigation className="size-5 text-blue-400" />
         )}
-        <h2 className="flex-1 text-sm font-semibold text-white">
+        <h2 data-panel-title tabIndex={-1} className="flex-1 text-sm font-semibold text-white">
           {guiding ? "Your trip" : planner.showSteps ? "Trip details" : "Plan a trip"}
         </h2>
         {!guiding && planner.shared && planner.hasEnds && (
@@ -64,7 +72,7 @@ export default function TripPlanner({
         )}
         <button
           onClick={() => planner.setOpen(false)}
-          className="-mr-1 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800"
+          className="-mr-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-800"
           aria-label="Close trip planner"
         >
           <X className="size-4" />
@@ -76,7 +84,7 @@ export default function TripPlanner({
           <TripForm planner={planner} />
         </div>
       )}
-      <div className="min-h-0 overflow-y-auto p-4">
+      <div className="min-h-0 overflow-y-auto p-4 short:shrink-0 short:overflow-visible">
         <TripBody planner={planner} guide={guide} />
       </div>
     </section>

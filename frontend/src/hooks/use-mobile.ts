@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-const query = "(max-width: 767px)";
+/** Below Tailwind's `md`, in rem like it: larger text needs the narrower layout. */
+const query = "(width < 48rem)";
 
 function subscribe(onChange: () => void) {
   const media = window.matchMedia(query);

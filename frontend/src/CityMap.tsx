@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import Map from "@/components/Map";
 import { RefreshCw, ArrowLeft, Navigation } from "lucide-react";
@@ -56,6 +56,23 @@ const CityMap = () => {
     if (selectedStation || selectedStop || trackedVehicle) setMobileView("map");
   }, [selectedStation, selectedStop, trackedVehicle, setMobileView]);
 
+  // Home and map take turns on a phone; take the reader along to the new one.
+  const title = useRef<HTMLHeadingElement>(null);
+  const lastView = useRef(mobileView);
+  useEffect(() => {
+    if (lastView.current === mobileView) return;
+    lastView.current = mobileView;
+    if (!isMobile) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      // Unless something that opened with it has focus already.
+      if (at && at !== document.body && !at.closest("[inert]")) return;
+      const home = document.querySelector<HTMLElement>("[data-home-title]");
+      (mobileView === "map" ? title.current : home)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobileView, isMobile]);
+
   if (stationsQuery.isLoading || tracksQuery.isLoading) {
     return (
       <SplashScreen
@@ -87,7 +104,7 @@ const CityMap = () => {
 
       {/* Mobile Header - Always visible when Map is active on mobile */}
       {isMobile && mobileView === "map" && (
-        <div className="lg:hidden shrink-0 relative scroll-edge-bottom bg-zinc-950/80 backdrop-blur-xl p-4 pt-safe-4 z-20 animate-in fade-in slide-in-from-top-2 duration-300"
+        <div className="lg:hidden shrink-0 relative scroll-edge-bottom bg-zinc-950/80 backdrop-blur-xl p-4 pt-safe-4 short:p-2 z-20 animate-in fade-in slide-in-from-top-2 duration-300"
           style={{ ["--edge-color" as string]: "rgb(9 9 11 / 0.55)" }}
         >
           <div className="flex items-center justify-between">
@@ -100,16 +117,16 @@ const CityMap = () => {
               >
                 <ArrowLeft className="size-5 text-white" />
               </button>
-              <div className="p-2 bg-linear-to-br from-zinc-800 to-zinc-900 rounded-lg">
+              <div className="p-2 bg-linear-to-br from-zinc-800 to-zinc-900 rounded-lg max-[22.5rem]:hidden">
                 <Navigation className="w-5 h-5 text-white" />
               </div>
-              <div>
-                <h1 className="text-sm font-black text-white leading-none">Map View</h1>
-                <p className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mt-0.5">Live Network</p>
+              <div className="whitespace-nowrap">
+                <h1 ref={title} tabIndex={-1} className="text-sm font-black text-white leading-none">Map View</h1>
+                <p className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-0.5">Live Network</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 max-[22.5rem]:hidden">
               {/* As many as a phone has room for. */}
               {CITY.lines.slice(0, 2).map((line) => (
                 <div
@@ -117,7 +134,7 @@ const CityMap = () => {
                   className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1"
                 >
                   <div className="size-2 rounded-full" style={{ backgroundColor: line.color }} />
-                  <span className="text-[10px] font-black uppercase text-zinc-300">{line.name}</span>
+                  <span className="text-xs font-black uppercase text-zinc-300">{line.name}</span>
                 </div>
               ))}
             </div>
@@ -125,7 +142,11 @@ const CityMap = () => {
         </div>
       )}
 
-      <div className="flex-1 relative min-h-0 h-full">
+      <div
+        className="flex-1 relative min-h-0 h-full"
+        // Behind the home screen on a phone.
+        inert={isMobile && mobileView === "home"}
+      >
         {!isMobile && (
           <div className="absolute top-4 left-4 xl:left-6 xl:top-6 flex flex-col gap-2 z-10">
             <div className="bg-zinc-950/90 backdrop-blur-xl border border-zinc-800 rounded-2xl p-2.5 lg:p-3 xl:p-4 shadow-2xl flex items-center gap-3 lg:gap-4 xl:gap-6">
@@ -135,7 +156,7 @@ const CityMap = () => {
                     <div className="text-base lg:text-lg xl:text-2xl font-black text-white leading-none">
                       {stations?.length}
                     </div>
-                    <div className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mt-1">Stations</div>
+                    <div className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-1">Stations</div>
                   </div>
                   <div className="h-6 xl:h-8 w-px bg-zinc-800"></div>
                   <div className="flex items-center gap-2 lg:gap-3 xl:gap-4">
