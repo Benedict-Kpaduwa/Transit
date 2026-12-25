@@ -21,8 +21,8 @@ Departures and trip planning work in all of them. Where there is no live data, t
 - **Departures**: live predictions for any station or bus stop, and for the stops nearest you. Trips with no prediction are labelled "Scheduled".
 - **Trip planner**: transit, driving and walking routes, leaving now, leaving at, or arriving by a given time. Shows walking directions, transfers, stops along the way, later departures, fares and service alerts.
 - **Trip guidance**: start a trip and it tells you when to leave, how far off your bus is and when to get off, using the live trip and your location. If you miss a connection it plans again.
-- **My commute**: when to leave for work and for home, on which days, as things are running now. Web and Android.
-- **Notifications** with the app closed: when it's time to leave, if that bus is then late or cancelled, and when something happens on a route you watch. Web and Android; on an iPhone, only for the web app added to the Home Screen.
+- **My commute**: when to leave for work and for home, on which days, as things are running now.
+- **Notifications** with the app closed: when it's time to leave, if that bus is then late or cancelled, and when something happens on a route you watch. Web and Android. The iPhone app sets its own reminders on the phone, so a delay that starts while it is closed can arrive late or not at all; the web app added to the Home Screen gets them in full.
 - **Saved places**: home, work, favourite stops and routes to watch for disruptions. Kept on the device; there are no accounts.
 - **Links** that open a stop, station or trip. Your own location is never put in one.
 - **Offline**: the web app can be installed, and keeps the timetables of saved stops.

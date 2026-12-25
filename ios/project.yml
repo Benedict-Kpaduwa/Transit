@@ -15,9 +15,12 @@ targets:
     platform: iOS
     sources:
       - CalgaryTransit
+      - Shared
       # Shared with the backend and the web app.
       - path: ../cities.json
         buildPhase: resources
+    dependencies:
+      - target: CalgaryTransitWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.benedictkpaduwa.calgarytransit
@@ -40,19 +43,50 @@ targets:
         CFBundleDisplayName: Transit Live
         API_BASE_URL: $(API_BASE_URL)
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # The trip under way on the lock screen. Updated by the app itself, not by push.
+        NSSupportsLiveActivities: true
         WEB_BASE_URL: https://transit.benedictk.dev
-        # location: guidance during a trip. fetch: disruptions on watched routes.
+        # location: guidance during a trip. fetch: disruptions, and the commute's reminders.
         UIBackgroundModes: [location, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.benedictkpaduwa.calgarytransit.alerts]
         NSLocationWhenInUseUsageDescription: Transit Live uses your location to show nearby stops, plan trips from where you are, and guide you through a trip.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+  CalgaryTransitWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CalgaryTransitWidgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.benedictkpaduwa.calgarytransit.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        DEVELOPMENT_TEAM: 34D4VY49ZK
+    info:
+      path: CalgaryTransitWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Transit Live
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   CalgaryTransitTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - CalgaryTransitTests
+    dependencies:
+      - target: CalgaryTransit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  CalgaryTransitUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CalgaryTransitUITests
     dependencies:
       - target: CalgaryTransit
     settings:
@@ -64,5 +98,6 @@ schemes:
       targets:
         CalgaryTransit: all
         CalgaryTransitTests: [test]
+        CalgaryTransitUITests: [test]
     test:
-      targets: [CalgaryTransitTests]
+      targets: [CalgaryTransitTests, CalgaryTransitUITests]

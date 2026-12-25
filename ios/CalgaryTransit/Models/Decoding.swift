@@ -31,6 +31,14 @@ extension JSONDecoder {
     }()
 }
 
+extension JSONEncoder {
+    static let api: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        return e
+    }()
+}
+
 struct Coordinates: Decodable, Hashable {
     let latitude: Double
     let longitude: Double
@@ -49,22 +57,4 @@ struct Coordinates: Decodable, Hashable {
         latitude = lat
         longitude = lon
     }
-}
-
-// MARK: - Colours
-
-extension Color {
-    /// Accepts "DA291C" or "#DA291C".
-    init?(hex: String?) {
-        guard var s = hex?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
-        self.init(
-            red: Double((v >> 16) & 0xFF) / 255,
-            green: Double((v >> 8) & 0xFF) / 255,
-            blue: Double(v & 0xFF) / 255
-        )
-    }
-
-    static let busGrey = Color(hex: "5B6770")!
 }

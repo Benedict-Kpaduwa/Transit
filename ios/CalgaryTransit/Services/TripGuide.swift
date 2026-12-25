@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Observation
+import UIKit
 
 /// Follows the rider through the trip they started.
 @MainActor
@@ -20,6 +21,7 @@ final class TripGuide {
     private static let fixLasts = 60.0
 
     private let location: LocationManager
+    private let lockScreen = TripActivityController()
     private var saved: Saved?
     private var live: [String: LiveTrip] = [:]
     private var loop: Task<Void, Never>?
@@ -65,10 +67,12 @@ final class TripGuide {
               let found = try? JSONDecoder.api.decode(Saved.self, from: data) else { return }
         let end = found.route.summary.arriveAt ?? .distantPast
         guard end.timeIntervalSinceNow > -30 * 60 else {
+            lockScreen.end()
             UserDefaults.standard.removeObject(forKey: Self.key)
             return
         }
         saved = found
+        lockScreen.resume()
         run()
     }
 
@@ -82,6 +86,7 @@ final class TripGuide {
         scheduled = [:]
         delivered = [:]
         lastProblem = nil
+        lockScreen.end()
         UserDefaults.standard.removeObject(forKey: Self.key)
         Task {
             await Notifier.cancelAllReminders()
@@ -133,7 +138,14 @@ final class TripGuide {
             store()
         }
         let next = Guidance.describe(current.progress, situation)
-        if next != advice { advice = next }
+        if next != advice {
+            // Said aloud when what to do changes, not each time a minute goes by.
+            if next.phase != advice?.phase || next.urgency != advice?.urgency || next.leg != advice?.leg {
+                UIAccessibility.post(notification: .announcement, argument: "\(next.headline). \(next.detail)")
+            }
+            advice = next
+        }
+        if next.phase == .arrived { lockScreen.end(next) } else { lockScreen.show(next, destination: current.destination.name) }
 
         if next.phase == .problem {
             if lastProblem != next.headline {

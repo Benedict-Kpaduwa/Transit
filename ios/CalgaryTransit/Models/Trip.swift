@@ -192,6 +192,39 @@ struct TripPlanResponse: Decodable {
     }
 }
 
+/// When a trip is for.
+enum TripTime: Hashable {
+    case now, leave(Date), arrive(Date)
+
+    enum Kind: String, CaseIterable, Identifiable {
+        case now = "Leave now", leave = "Leave at", arrive = "Arrive by"
+        var id: Self { self }
+    }
+
+    var kind: Kind {
+        switch self {
+        case .now: .now
+        case .leave: .leave
+        case .arrive: .arrive
+        }
+    }
+
+    var date: Date? {
+        switch self {
+        case .now: nil
+        case .leave(let date), .arrive(let date): date
+        }
+    }
+
+    init(_ kind: Kind, _ date: Date) {
+        switch kind {
+        case .now: self = .now
+        case .leave: self = .leave(date)
+        case .arrive: self = .arrive(date)
+        }
+    }
+}
+
 // MARK: - A trip as it is running now
 
 struct LiveTrip: Decodable {

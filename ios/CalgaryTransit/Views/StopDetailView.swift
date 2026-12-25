@@ -26,6 +26,8 @@ struct StopDetailView: View {
     var body: some View {
         List {
             Section {
+                // In full: there isn't room for most names in the bar.
+                Text(ref.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Button {
                     let coordinate = ref.coordinate
                     model.startDirections(to: PlaceRef(name: ref.title, subtitle: "Transit stop", coordinate: coordinate))
@@ -34,16 +36,18 @@ struct StopDetailView: View {
                 }
             }
 
-            Section("Departures") {
+            Section {
                 if loading {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if failed {
                     Label("Couldn't load departures.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 } else if arrivals.isEmpty {
-                    Text("No upcoming departures.").foregroundStyle(.secondary)
+                    Text("No upcoming departures.").foregroundStyle(.quiet)
                 }
                 ForEach(arrivals) { ArrivalRow(arrival: $0) }
+            } header: {
+                SectionTitle("Departures")
             }
 
             if !routes.isEmpty {
@@ -58,13 +62,14 @@ struct StopDetailView: View {
                         ))
                     }
                 } header: {
-                    Text("Disruption alerts")
+                    SectionTitle("Disruption alerts")
                 } footer: {
                     Text("iOS decides how often the app may check in the background, so an alert can arrive late.")
+                        .foregroundStyle(.quiet)
                 }
             }
         }
-        .navigationTitle(ref.title)
+        .navigationTitle("Stop")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: ref.id) {
             while !Task.isCancelled {

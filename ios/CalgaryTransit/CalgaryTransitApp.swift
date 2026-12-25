@@ -10,6 +10,8 @@ struct CalgaryTransitApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
+    init() { Notifier.showInApp() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

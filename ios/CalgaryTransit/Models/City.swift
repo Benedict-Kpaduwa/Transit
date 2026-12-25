@@ -10,6 +10,11 @@ struct City: Decodable, Identifiable, Hashable {
         let color: String
 
         var tint: Color { Color(hex: color) ?? .busGrey }
+        /// "R", or "1" for "Line 1": tells lines apart on the map without colour.
+        var mark: String {
+            let words = name.split(separator: " ")
+            return String((words.first == "Line" ? words.last : words.first)?.prefix(1) ?? "")
+        }
     }
 
     let id: String
