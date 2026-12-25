@@ -6,6 +6,8 @@ import Foundation
 /// inputs always give the same answer. Change both together.
 enum Guidance {
     private static let atStop = 60.0          // metres
+    /// A car park is large, and so is the way in from the road.
+    private static let atParking = 200.0
     private static let leftStop = 150.0
     private static let setOffDistance = 50.0
     private static let walkSpeed = 1.25       // metres a second
@@ -78,9 +80,9 @@ enum Guidance {
     }
 
     static func vehicleName(_ ride: TripSegment) -> String {
-        if ride.isCTrain { return "\(ride.line ?? City.current.rail) train" }
-        if let line = ride.line { return "\(line) bus" }
-        return "Route \(ride.routeShortName ?? "?") bus"
+        if ride.isCTrain { return City.train(on: ride.line) }
+        if let line = ride.line { return String(localized: "\(line) bus") }
+        return City.bus(ride.routeShortName)
     }
 
     // MARK: Times
@@ -124,14 +126,26 @@ enum Guidance {
     /// When they have to leave the start point to catch the first ride.
     static func leaveAt(_ progress: Progress, _ s: Situation) -> Date? {
         let segments = s.route.segments
-        guard progress.leg == 0, let first = segments.first, first.isWalk else { return nil }
-        guard segments.count > 1, !segments[1].isWalk else { return first.departureTime }
-        return rideTimes(segments[1], s).boardAt - first.duration - buffer
+        guard progress.leg == 0, let first = segments.first, !first.isRide else { return nil }
+        guard let ride = segments.firstIndex(where: \.isRide) else { return first.departureTime }
+        let before = segments[..<ride].reduce(0) { $0 + $1.travelTime }
+        return rideTimes(segments[ride], s).boardAt - before - buffer
     }
 
     private static func distance(_ location: CLLocation?, _ place: TripPlace?) -> Double? {
         guard let location, let c = place?.coordinate else { return nil }
         return location.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude))
+    }
+
+    /// How much of a walk, drive or bike ride is left, `left` metres away as the crow flies.
+    private static func timeLeft(_ segment: TripSegment, _ left: Double) -> Double {
+        if segment.isWalk { return left * detour / walkSpeed }
+        let share = min(1, left * detour / max(1, segment.distance ?? 1))
+        return share * segment.duration + (segment.parkingSeconds ?? 0)
+    }
+
+    private static func isClose(_ segment: TripSegment, _ meters: Double) -> Bool {
+        meters < (segment.isWalk ? atStop : atParking)
     }
 
     // MARK: Moving on
@@ -146,11 +160,11 @@ enum Guidance {
         next.aboard = false
         let toEnd = distance(s.location, segment.to)
 
-        if segment.isWalk {
+        if !segment.isRide {
             if !progress.setOff {
                 var off = progress
                 off.setOff = true
-                if let toEnd, toEnd < atStop {
+                if let toEnd, isClose(segment, toEnd) {
                     next.setOff = true
                     return next
                 }
@@ -160,9 +174,9 @@ enum Guidance {
                 let due = leaveAt(progress, s).map { s.now >= $0 } ?? true
                 return moved || due ? off : progress
             }
-            if let toEnd { return toEnd < atStop ? next : progress }
+            if let toEnd { return isClose(segment, toEnd) ? next : progress }
             // Without a location, go by the clock.
-            if segments.count > next.leg, !segments[next.leg].isWalk {
+            if segments.count > next.leg, segments[next.leg].isRide {
                 return s.now >= rideTimes(segments[next.leg], s).boardAt - buffer ? next : progress
             }
             return s.now >= (segment.arrivalTime ?? .distantPast) ? next : progress
@@ -187,7 +201,7 @@ enum Guidance {
     static func describe(_ progress: Progress, _ s: Situation) -> Advice {
         let segments = s.route.segments
         guard segments.indices.contains(progress.leg) else {
-            return Advice(phase: .arrived, headline: "You've arrived", detail: segments.last?.to?.name ?? "",
+            return Advice(phase: .arrived, headline: String(localized: "You've arrived"), detail: segments.last?.to?.name ?? "",
                           urgency: .calm, leg: segments.count, arriveAt: s.route.summary.arriveAt)
         }
         let segment = segments[progress.leg]
@@ -197,40 +211,40 @@ enum Guidance {
         if let problem = brokenConnection(progress, s) {
             advice.phase = .problem
             advice.headline = problem
-            advice.detail = "Look for another way from where you are."
+            advice.detail = String(localized: "Look for another way from where you are.")
             advice.urgency = .now
             advice.realtime = true
             return advice
         }
 
-        if segment.isWalk {
-            let onward = segments.count > progress.leg + 1 ? segments[progress.leg + 1] : nil
-            let ride = onward.flatMap { $0.isWalk ? nil : $0 }
+        if !segment.isRide {
+            // The one they are on their way to, even if a walk from the car comes first.
+            let ride = segments[(progress.leg + 1)...].first(where: \.isRide)
             let times = ride.map { rideTimes($0, s) }
             if let ride, let times {
-                advice.detail = "\(vehicleName(ride)) leaves \(inMinutes(times.boardAt.timeIntervalSince(s.now))), at \(clock(times.boardAt))"
+                advice.detail = String(localized: "\(sentence(vehicleName(ride))) leaves \(inMinutes(times.boardAt.timeIntervalSince(s.now))), at \(clock(times.boardAt))")
                 advice.realtime = times.realtime
             } else if let at = advice.arriveAt {
-                advice.detail = "Arrive at \(clock(at))"
+                advice.detail = String(localized: "Arrive at \(clock(at))")
             }
             if !progress.setOff {
                 advice.phase = .leave
                 let wait = leaveAt(progress, s)?.timeIntervalSince(s.now) ?? 0
                 if wait >= 60 {
-                    advice.headline = "Leave in \(length(wait))"
-                    advice.label = "Leave in"
+                    advice.headline = String(localized: "Leave in \(length(wait))")
+                    advice.label = String(localized: "Leave in")
                     advice.due = leaveAt(progress, s)
                     advice.urgency = wait < 360 ? .soon : .calm
                 } else {
-                    advice.headline = "Leave now"
+                    advice.headline = String(localized: "Leave now")
                     advice.urgency = .now
                 }
                 return advice
             }
-            advice.headline = segment.instruction ?? "Walk"
+            advice.headline = segment.instruction ?? segment.kind
             if let ride, let times {
                 if times.boardAt.timeIntervalSince(s.now) < 180 { advice.urgency = .soon }
-                advice.label = "\(vehicleName(ride)) leaves in"
+                advice.label = String(localized: "\(sentence(vehicleName(ride))) leaves in")
                 advice.labelDetail = advice.headline
                 advice.due = times.boardAt
             }
@@ -243,24 +257,25 @@ enum Guidance {
             let away = times.boardAt.timeIntervalSince(s.now)
             advice.phase = .wait
             advice.headline = away < 60
-                ? "Your \(vehicleName(segment)) is arriving"
-                : "Your \(vehicleName(segment)) is \(Int(away / 60)) min away"
-            advice.detail = "Board at \(segment.from?.name ?? "the stop")"
-                + (segment.headsign.map { ", towards \($0)" } ?? "")
+                ? String(localized: "Your \(vehicleName(segment)) is arriving")
+                : String(localized: "Your \(vehicleName(segment)) is \(Int(away / 60)) min away")
+            let stop = segment.from?.name ?? String(localized: "the stop")
+            advice.detail = segment.headsign.map { String(localized: "Board at \(stop), towards \($0)") }
+                ?? String(localized: "Board at \(stop)")
             advice.urgency = away < 150 ? .now : .calm
             if away >= 60 {
-                advice.label = "\(vehicleName(segment)) arrives in"
+                advice.label = String(localized: "\(sentence(vehicleName(segment))) arrives in")
                 advice.due = times.boardAt
             }
             return advice
         }
 
         let toEnd = distance(s.location, segment.to)
-        let off = segment.to?.name ?? "your stop"
+        let off = segment.to?.name ?? String(localized: "your stop")
         if times.alighted, let toEnd, toEnd > 400 {
             advice.phase = .problem
-            advice.headline = "You may have passed your stop"
-            advice.detail = "You were to get off at \(off)."
+            advice.headline = String(localized: "You may have passed your stop")
+            advice.detail = String(localized: "You were to get off at \(off).")
             advice.urgency = .now
             return advice
         }
@@ -269,19 +284,19 @@ enum Guidance {
         if times.stopsLeft <= 1 {
             advice.urgency = .now
             if left < 45 || (toEnd ?? .infinity) < 200 {
-                advice.headline = "Get off here: \(off)"
-                advice.detail = "Arriving \(inMinutes(left))"
+                advice.headline = String(localized: "Get off here: \(off)")
+                advice.detail = String(localized: "Arriving \(inMinutes(left))")
             } else {
-                advice.headline = "Get off at the next stop"
+                advice.headline = String(localized: "Get off at the next stop")
                 advice.detail = "\(off), \(inMinutes(left))"
             }
         } else {
             advice.urgency = times.stopsLeft == 2 ? .soon : .calm
-            advice.headline = "Stay on for \(times.stopsLeft) stops"
-            advice.detail = "Get off at \(off), \(clock(times.alightAt))"
-                + (times.nextStop.map { ". Next: \($0)" } ?? "")
-            advice.label = "Get off at \(off) in"
-            advice.labelDetail = "\(times.stopsLeft) stops" + (times.nextStop.map { ". Next: \($0)" } ?? "")
+            advice.headline = String(localized: "Stay on for \(times.stopsLeft) stops")
+            let next = times.nextStop.map { ". " + String(localized: "Next: \($0)") } ?? ""
+            advice.detail = String(localized: "Get off at \(off), \(clock(times.alightAt))") + next
+            advice.label = String(localized: "Get off at \(off) in")
+            advice.labelDetail = String(localized: "\(times.stopsLeft) stops") + next
             advice.due = times.alightAt
         }
         return advice
@@ -293,34 +308,34 @@ enum Guidance {
         let current = segments[progress.leg]
         var ready = s.now
         var i = progress.leg
-        if !current.isWalk {
+        if current.isRide {
             let times = rideTimes(current, s)
             if progress.aboard {
                 ready = max(s.now, times.alightAt)
             } else {
-                if times.cancelled { return "The \(vehicleName(current)) is cancelled" }
+                if times.cancelled { return String(localized: "The \(vehicleName(current)) is cancelled") }
                 // Give someone who has just stepped on time to move away from the stop.
-                if times.boarded, s.now > times.boardAt + 90 { return "The \(vehicleName(current)) has left" }
+                if times.boarded, s.now > times.boardAt + 90 { return String(localized: "The \(vehicleName(current)) has left") }
                 ready = times.alightAt
             }
             i += 1
         }
         while i < segments.count {
             let segment = segments[i]
-            if segment.isWalk {
+            if !segment.isRide {
                 if i > progress.leg {
-                    ready += segment.duration
+                    ready += segment.travelTime
                 } else if progress.setOff, let left = distance(s.location, segment.to) {
-                    ready += left * detour / walkSpeed
+                    ready += timeLeft(segment, left)
                 }
                 // With no idea where they are, a walk in progress is assumed on schedule.
             } else {
                 let times = rideTimes(segment, s)
-                if times.cancelled { return "The \(vehicleName(segment)) is cancelled" }
+                if times.cancelled { return String(localized: "The \(vehicleName(segment)) is cancelled") }
                 if times.boarded || ready > times.boardAt + gone {
                     return i == progress.leg + 1 && times.boarded
-                        ? "The \(vehicleName(segment)) has left"
-                        : "You'll probably miss the \(vehicleName(segment))"
+                        ? String(localized: "The \(vehicleName(segment)) has left")
+                        : String(localized: "You'll probably miss the \(vehicleName(segment))")
                 }
                 ready = times.alightAt
             }
@@ -332,12 +347,12 @@ enum Guidance {
     /// When they'll get there if everything runs as it is running now.
     private static func arrival(_ progress: Progress, _ s: Situation) -> Date? {
         let segments = s.route.segments
-        if let last = segments.indices.last(where: { $0 >= progress.leg && !segments[$0].isWalk }) {
-            let after = segments[(last + 1)...].reduce(0) { $0 + $1.duration }
+        if let last = segments.indices.last(where: { $0 >= progress.leg && segments[$0].isRide }) {
+            let after = segments[(last + 1)...].reduce(0) { $0 + $1.travelTime }
             return rideTimes(segments[last], s).alightAt + after
         }
-        guard let left = distance(s.location, segments.last?.to) else { return s.route.summary.arriveAt }
-        return s.now + left * detour / walkSpeed
+        guard let last = segments.last, let left = distance(s.location, last.to) else { return s.route.summary.arriveAt }
+        return s.now + timeLeft(last, left)
     }
 
     // MARK: Reminders
@@ -356,26 +371,26 @@ enum Guidance {
         guard segments.indices.contains(progress.leg), brokenConnection(progress, s) == nil else { return [] }
         var found: [Reminder] = []
         if !progress.setOff, let leave = leaveAt(progress, s) {
-            var body = "Time to go."
-            if segments.count > 1, !segments[1].isWalk {
-                body = "\(vehicleName(segments[1])) leaves at \(clock(rideTimes(segments[1], s).boardAt))"
+            var body = String(localized: "Time to go.")
+            if let ride = segments.first(where: \.isRide) {
+                body = String(localized: "\(sentence(vehicleName(ride))) leaves at \(clock(rideTimes(ride, s).boardAt))")
             }
-            found.append(Reminder(key: "leave-soon", at: leave - 300, title: "Leave in 5 minutes", body: body))
-            found.append(Reminder(key: "leave-now", at: leave, title: "Leave now", body: body))
+            found.append(Reminder(key: "leave-soon", at: leave - 300, title: String(localized: "Leave in 5 minutes"), body: body))
+            found.append(Reminder(key: "leave-now", at: leave, title: String(localized: "Leave now"), body: body))
         }
-        for i in progress.leg..<segments.count where !segments[i].isWalk {
+        for i in progress.leg..<segments.count where segments[i].isRide {
             let ride = segments[i]
             let times = rideTimes(ride, s)
             if i > progress.leg || !progress.aboard {
                 found.append(Reminder(
                     key: "board-\(i)", at: times.boardAt - 120,
-                    title: "Your \(vehicleName(ride)) is 2 minutes away",
-                    body: "Board at \(ride.from?.name ?? "the stop")"
+                    title: String(localized: "Your \(vehicleName(ride)) is 2 minutes away"),
+                    body: String(localized: "Board at \(ride.from?.name ?? String(localized: "the stop"))")
                 ))
             }
             found.append(Reminder(
                 key: "alight-\(i)", at: max(times.lastCallAt, times.boardAt + 20),
-                title: "Get off at the next stop", body: ride.to?.name ?? ""
+                title: String(localized: "Get off at the next stop"), body: ride.to?.name ?? ""
             ))
         }
         return found.filter { $0.at > s.now }
@@ -383,12 +398,13 @@ enum Guidance {
 
     // MARK: Words
 
+    private static func sentence(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
     private static func clock(_ date: Date) -> String { date.cityTime }
     private static func length(_ seconds: TimeInterval) -> String {
         Arrival.format(minutes: max(1, Int(seconds / 60)))
     }
     private static func inMinutes(_ seconds: TimeInterval) -> String {
-        seconds < 60 ? "now" : "in \(length(seconds))"
+        seconds < 60 ? String(localized: "now") : String(localized: "in \(length(seconds))")
     }
 }
 

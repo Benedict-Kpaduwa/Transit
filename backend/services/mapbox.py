@@ -7,8 +7,10 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 from config import settings
+from services import language
 from services.city import CITY
 from services.gtfs_static import GtfsStore
+from services.language import capital, tr
 from services.network import plain, stations
 
 log = logging.getLogger("transit.mapbox")
@@ -29,10 +31,11 @@ async def get_directions(
     """
     if not settings.mapbox_access_token:
         return None
-    # Driving depends on current traffic, so only walking is worth caching.
-    profile = "walking" if mode == "walking" else "driving-traffic"
-    key = tuple(round(v, 5) for v in (*origin, *destination))
-    hit = _directions_cache.get(key) if mode == "walking" else None
+    profile = "driving-traffic" if mode == "driving" else mode
+    lang = language.current()
+    key = (*(round(v, 5) for v in (*origin, *destination)), mode, lang)
+    # Driving depends on current traffic, so it isn't worth caching.
+    hit = _directions_cache.get(key) if mode != "driving" else None
     if hit and time.time() - hit[0] < _CACHE_SECONDS:
         return hit[1]
 
@@ -45,6 +48,7 @@ async def get_directions(
         "geometries": "geojson",
         "overview": "full",
         "steps": "true",
+        "language": lang,
     }
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -80,7 +84,7 @@ async def get_directions(
         "geometry": route["geometry"],
         "steps": steps,
     }
-    if mode == "walking":
+    if mode != "driving":
         if len(_directions_cache) >= _CACHE_SIZE:
             _directions_cache.pop(next(iter(_directions_cache)))
         _directions_cache[key] = (time.time(), result)
@@ -97,7 +101,7 @@ def search_network(store: Optional[GtfsStore], query: str, limit: int = 3) -> Li
         return [
             {
                 "name": stop["stop_name"],
-                "place_name": f"Stop {stop['stop_code']}, {CITY.name}",
+                "place_name": tr("Stop {code}, {city}", code=stop["stop_code"], city=CITY.name),
                 "coordinates": [stop["stop_lon"], stop["stop_lat"]],
                 "type": "stop",
             }
@@ -111,11 +115,13 @@ def search_network(store: Optional[GtfsStore], query: str, limit: int = 3) -> Li
         name = f["properties"]["name"]
         parts = re.findall(r"[a-z0-9]+", plain(name))
         if all(any(p.startswith(w) for p in parts) for w in words):
-            lines = " and ".join(f["properties"]["line_labels"])
+            lines = tr(" and ").join(tr(x) for x in f["properties"]["line_labels"])
             results.append(
                 {
                     "name": name,
-                    "place_name": f"{CITY.rail} station, {lines}",
+                    "place_name": capital(
+                        tr("{rail} station, {lines}", rail=tr(CITY.rail), lines=lines)
+                    ),
                     "coordinates": f["geometry"]["coordinates"],
                     "type": "station",
                 }
@@ -140,7 +146,7 @@ async def geocode(store: Optional[GtfsStore], query: str) -> List[dict]:
         "q": query.strip()[:200],
         "bbox": ",".join(map(str, CITY.bounds)),
         "country": "CA",
-        "language": "en",
+        "language": language.current(),
         "limit": 6,
     }
     try:

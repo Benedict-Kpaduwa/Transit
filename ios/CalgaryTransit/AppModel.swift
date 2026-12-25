@@ -21,7 +21,7 @@ struct PlaceRef: Hashable, Codable {
     init(_ item: MKMapItem) {
         let p = item.placemark
         self.init(
-            name: item.name ?? p.name ?? "Dropped pin",
+            name: item.name ?? p.name ?? String(localized: "Dropped pin"),
             subtitle: [p.subThoroughfare, p.thoroughfare, p.locality].compactMap { $0 }.joined(separator: " "),
             coordinate: p.coordinate
         )
@@ -37,12 +37,27 @@ enum SheetRoute: Hashable {
     case network
 }
 
-enum TravelMode: String, CaseIterable, Identifiable {
-    case transit = "Transit", walk = "Walk", drive = "Drive"
-    var id: String { rawValue }
+enum TravelMode: CaseIterable, Identifiable {
+    case transit, parkRide, bike, drive, walk
+    var id: Self { self }
+    var name: String {
+        switch self {
+        case .transit: String(localized: "Transit")
+        case .parkRide: String(localized: "Park & ride")
+        case .bike: String(localized: "Bike")
+        case .drive: String(localized: "Drive")
+        case .walk: String(localized: "Walk")
+        }
+    }
+    /// Has trips with a train or bus in them, or could.
+    var hasTrips: Bool { self != .walk && self != .drive }
+    /// How they get to the first stop, as the server calls it.
+    var access: String { self == .parkRide ? "car" : self == .bike ? "bike" : "walk" }
     var icon: String {
         switch self {
         case .transit: "tram.fill"
+        case .parkRide: "parkingsign.circle.fill"
+        case .bike: "bicycle"
         case .walk: "figure.walk"
         case .drive: "car.fill"
         }
@@ -116,6 +131,8 @@ final class AppModel {
     var pin: PlaceRef?
     var mode: TravelMode = .transit
     var when: TripTime = .now
+    /// Routes they'd rather go without, for this trip only.
+    var avoided: [AvoidedRoute] = []
     var origin: PlaceRef?              // nil means "my location"
     var destination: PlaceRef?
     var tripRoutes: [TripRoute] = []
@@ -371,6 +388,7 @@ final class AppModel {
         destination = place
         pin = place
         origin = start
+        avoided = []
         clearRoute()
         if path.last != .planner { path.append(.planner) }
         sheetDetent = .medium
@@ -392,6 +410,7 @@ final class AppModel {
         destination = nil
         origin = nil
         when = .now
+        avoided = []
         clearRoute()
         sheetDetent = collapsed
     }
@@ -415,7 +434,7 @@ final class AppModel {
         clearRouteKeepingError()
         needsLocation = originCoordinate == nil
         guard let from = originCoordinate else {
-            planError = "Your location isn't available. Choose a starting point."
+            planError = String(localized: "Your location isn't available. Choose a starting point.")
             announce(planError!)
             return
         }
@@ -428,14 +447,24 @@ final class AppModel {
         let to = destination.coordinate
 
         switch mode {
-        case .transit:
+        case .transit, .parkRide, .bike:
+            let asked = mode
+            async let wholeWay = asked == .bike ? api.cycling(from: from, to: to) : nil
             do {
-                let response = try await api.planTrip(from: from, to: to, stepFree: saved.stepFree, when: when)
-                guard !Task.isCancelled else { return }
-                if response.success, !response.routes.isEmpty {
-                    tripRoutes = response.routes
+                let response = try await api.planTrip(
+                    from: from, to: to, stepFree: saved.stepFree, when: when,
+                    access: asked.access, avoid: avoided.map(\.id))
+                var routes = response.success ? response.routes : []
+                if let directions = await wholeWay {
+                    routes.append(cycled(directions, from: from, to: destination))
+                    routes.sort { $0.summary.totalDuration < $1.summary.totalDuration }
+                }
+                // They may have tapped another way meanwhile.
+                guard !Task.isCancelled, mode == asked else { return }
+                if !routes.isEmpty {
+                    tripRoutes = routes
                     selectedTripIndex = 0
-                    fit(response.routes[0].coordinates)
+                    fit(routes[0].coordinates)
                 } else {
                     planError = [response.error, response.suggestion].compactMap { $0 }.joined(separator: ". ")
                 }
@@ -454,15 +483,41 @@ final class AppModel {
                     moveCamera(.rect(route.polyline.boundingMapRect.insetBy(dx: -1500, dy: -1500)))
                 }
             } catch {
-                planError = "No \(mode == .walk ? "walking" : "driving") route found."
+                planError = String(localized: "No route found.")
             }
         }
     }
 
     private var planOutcome: String {
-        if let planError { return planError.isEmpty ? "No route found" : planError }
-        let found = mode == .transit ? tripRoutes.count : appleRoute == nil ? 0 : 1
-        return found == 1 ? "1 route found" : "\(found) routes found"
+        if let planError { return planError.isEmpty ? String(localized: "No route found.") : planError }
+        let found = mode.hasTrips ? tripRoutes.count : appleRoute == nil ? 0 : 1
+        return found == 1 ? String(localized: "1 route found") : String(localized: "\(found) routes found")
+    }
+
+    /// Cycling all the way, in the same form as trips that take a train for part of it.
+    private func cycled(_ directions: Directions, from: CLLocationCoordinate2D, to: PlaceRef) -> TripRoute {
+        let depart: Date = switch when {
+        case .now: .now
+        case .leave(let at): at
+        case .arrive(let by): by - directions.duration
+        }
+        let start = TripPlace(name: origin?.name ?? String(localized: "My Location"), coordinate: from)
+        return TripRoute(
+            segments: [TripSegment(cycling: directions, from: start,
+                                   to: TripPlace(name: to.name, coordinate: to.coordinate), depart: depart)],
+            summary: TripSummary(duration: directions.duration, depart: depart))
+    }
+
+    func avoid(_ segment: TripSegment) {
+        guard let id = segment.routeId else { return }
+        avoided.removeAll { $0.id == id }
+        avoided.append(AvoidedRoute(id: id, name: segment.routeName))
+        Task { await plan() }
+    }
+
+    func allow(_ route: AvoidedRoute) {
+        avoided.removeAll { $0 == route }
+        Task { await plan() }
     }
 
     private func clearRouteKeepingError() {

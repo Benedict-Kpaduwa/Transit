@@ -14,7 +14,7 @@ struct StopDetailView: View {
         var seen = Set<String>()
         return arrivals.compactMap { a in
             guard let route = a.routeShortName, seen.insert(route).inserted else { return nil }
-            return WatchedRoute(route: route, name: a.isCTrain ? trainName(a) : "Route \(route)")
+            return WatchedRoute(route: route, name: a.isCTrain ? trainName(a) : String(localized: "Route \(route)"))
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -30,7 +30,7 @@ struct StopDetailView: View {
                 Text(ref.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Button {
                     let coordinate = ref.coordinate
-                    model.startDirections(to: PlaceRef(name: ref.title, subtitle: "Transit stop", coordinate: coordinate))
+                    model.startDirections(to: PlaceRef(name: ref.title, subtitle: String(localized: "Transit stop"), coordinate: coordinate))
                 } label: {
                     Label("Directions to here", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                 }

@@ -2,7 +2,9 @@ import { useState } from "react";
 import {
   AlertTriangle,
   BellRing,
+  Bike,
   Bus,
+  Car,
   Clock,
   Crosshair,
   Flag,
@@ -16,6 +18,7 @@ import { vehicleName, type Guidance } from "@/lib/guidance";
 import { askToNotify, canNotify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
+import { t } from "@/lib/i18n";
 
 const ICONS = {
   leave: Clock,
@@ -41,7 +44,14 @@ export function GuidanceCard({ guide }: { guide: TripGuide }) {
   if (!guidance || !trip) return null;
   const segment = trip.route.segments[guidance.leg];
   const train = segment?.vehicle_type === "CTrain";
-  const Icon = train && (guidance.phase === "wait" || guidance.phase === "ride") ? Train : ICONS[guidance.phase];
+  const Icon =
+    train && (guidance.phase === "wait" || guidance.phase === "ride")
+      ? Train
+      : guidance.phase === "walk" && segment?.type === "drive"
+        ? Car
+        : guidance.phase === "walk" && segment?.type === "bike"
+          ? Bike
+          : ICONS[guidance.phase];
   return (
     <div className={cn("rounded-2xl border p-4", TONES[toneOf(guidance)])}>
       <div className="flex items-start gap-3">
@@ -57,11 +67,11 @@ export function GuidanceCard({ guide }: { guide: TripGuide }) {
       </div>
       {guidance.phase !== "arrived" && (
         <p className="mt-3 flex flex-wrap justify-between gap-x-2 text-xs text-zinc-400">
-          <span>Arrive about {formatClock(guidance.arriveAt)}</span>
+          <span>{t("Arrive about {time}", { time: formatClock(guidance.arriveAt) })}</span>
           {guidance.realtime ? (
-            <span className="font-medium text-green-400">Live</span>
+            <span className="font-medium text-green-400">{t("Live")}</span>
           ) : (
-            <span>From the timetable</span>
+            <span>{t("From the timetable")}</span>
           )}
         </p>
       )}
@@ -94,12 +104,12 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
           }}
           className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
         >
-          Find another way
+          {t("Find another way")}
         </button>
       )}
       {!guide.hasLocation && guidance.phase !== "arrived" && (
         <p className="text-xs text-zinc-400">
-          Going by the clock. Allow location for prompts based on where you are.
+          {t("Going by the clock. Allow location for prompts based on where you are.")}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -116,7 +126,7 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
             }
             className={cn(button, "flex-1")}
           >
-            <Crosshair className="size-3.5" /> Show {vehicleName(ride)}
+            <Crosshair className="size-3.5" /> {t("Show {vehicle}", { vehicle: vehicleName(ride) })}
           </button>
         )}
         {permission === "default" && (
@@ -124,16 +134,16 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
             onClick={async () => setPermission((await askToNotify()) ? "granted" : "denied")}
             className={cn(button, "flex-1")}
           >
-            <BellRing className="size-3.5" /> Notify me
+            <BellRing className="size-3.5" /> {t("Notify me")}
           </button>
         )}
         <button onClick={stop} className={cn(button, "flex-1")}>
-          {guidance.phase === "arrived" ? "Done" : "End trip"}
+          {guidance.phase === "arrived" ? t("Done") : t("End trip")}
         </button>
       </div>
       {permission === "granted" && (
         <p className="text-xs text-zinc-400">
-          Notifications work while this page stays open, even in the background.
+          {t("Notifications work while this page stays open, even in the background.")}
         </p>
       )}
     </div>

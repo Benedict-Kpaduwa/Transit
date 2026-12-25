@@ -8,6 +8,7 @@ import type { TripGuide } from "@/hooks/useTripGuidance";
 import { ShareButton } from "@/components/shared/small-actions";
 import TripBody from "./trip-body";
 import { BackButton, TripForm } from "./trip-parts";
+import { t } from "@/lib/i18n";
 
 /** Mobile trip planner: a bottom sheet that leaves the route visible above. */
 export default function TripSheet({
@@ -18,7 +19,7 @@ export default function TripSheet({
   guide: TripGuide;
 }) {
   const { offset, handlers } = useSheetDrag(() => planner.setOpen(false));
-  const { segments, route, mode, destination } = planner;
+  const { segments, route, destination } = planner;
 
   const { guidance } = guide;
   const guiding = !!guidance;
@@ -30,7 +31,7 @@ export default function TripSheet({
 
   if (!planner.isOpen) {
     const seconds =
-      mode === "transit" ? route?.summary.total_duration : segments?.[0]?.duration;
+      planner.hasRoutes ? route?.summary.total_duration : segments?.[0]?.duration;
     return (
       <div className="absolute left-3 right-20 top-3 narrow:right-3 z-20 flex items-center rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-xl backdrop-blur-xl">
         <button
@@ -43,13 +44,13 @@ export default function TripSheet({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-white">
-              {guidance?.headline ?? (segments ? destination.text : "Plan a trip")}
+              {guidance?.headline ?? (segments ? destination.text : t("Plan a trip"))}
             </span>
             <span className="block truncate text-xs text-zinc-400">
               {guidance?.detail ??
                 (segments && seconds
-                  ? `${formatDuration(seconds)}, tap for steps`
-                  : `Directions with ${CITY.agency}`)}
+                  ? t("{time}, tap for steps", { time: formatDuration(seconds) })
+                  : t("Directions with {agency}", { agency: CITY.agency }))}
             </span>
           </span>
           {!segments && !guiding && <Search className="size-4 text-zinc-400 narrow:hidden" />}
@@ -58,7 +59,7 @@ export default function TripSheet({
           <button
             onClick={planner.clear}
             className="p-4 text-zinc-400"
-            aria-label="Clear route"
+            aria-label={t("Clear route")}
           >
             <X className="size-4" />
           </button>
@@ -69,7 +70,7 @@ export default function TripSheet({
 
   return (
     <section
-      aria-label="Trip planner"
+      aria-label={t("Trip planner")}
       {...panel}
       {...handlers}
       style={{
@@ -83,23 +84,23 @@ export default function TripSheet({
         <header className="flex items-center gap-2 px-4 narrow:flex-wrap narrow:justify-end pb-1 pt-2">
           {planner.showSteps && !guiding && <BackButton onClick={planner.closeSteps} />}
           <h2 data-panel-title tabIndex={-1} className="flex-1 narrow:order-last narrow:basis-full text-sm font-semibold text-white">
-            {guiding ? "Your trip" : planner.showSteps ? "Trip details" : "Plan a trip"}
+            {guiding ? t("Your trip") : planner.showSteps ? t("Trip details") : t("Plan a trip")}
           </h2>
           {!guiding && planner.shared && planner.hasEnds && (
-          <ShareButton view={planner.shared} title="this trip" className="text-zinc-400" />
+          <ShareButton view={planner.shared} label={t("Share this trip")} title={planner.destination.text} className="text-zinc-400" />
         )}
         {!guiding && (planner.origin.text || planner.destination.text) && (
             <button
               onClick={planner.clear}
               className="rounded-lg px-2 py-2 text-xs font-medium text-zinc-400"
             >
-              Clear
+              {t("Clear")}
             </button>
           )}
           <button
             onClick={() => planner.setOpen(false)}
             className="-mr-1 rounded-lg p-2.5 text-zinc-400"
-            aria-label="Close trip planner"
+            aria-label={t("Close trip planner")}
           >
             <X className="size-4" />
           </button>

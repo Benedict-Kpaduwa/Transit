@@ -4,6 +4,7 @@ import { notify } from "@/lib/notify";
 import { getStop, getTimetable } from "@/services/api";
 import { useMapStore } from "@/stores/useMapStore";
 import { stopKey, useSavedStore, useTimetableStore, type SavedStop } from "@/stores/useSavedStore";
+import { t } from "@/lib/i18n";
 
 const REFRESH_AFTER_MS = 12 * 3600 * 1000;
 
@@ -45,7 +46,7 @@ export function useRouteAlerts() {
     if (useSavedStore.getState().push.on) return;
     for (const alert of fresh) {
       const affected = alert.routes.filter((r) => watched.has(r)).join(", ");
-      void notify(`Route ${affected}: ${alert.title}`, alert.description, alert.id);
+      void notify(t("Route {routes}: {title}", { routes: affected, title: alert.title }), alert.description, alert.id);
     }
   }, [alerts, routes]);
 }

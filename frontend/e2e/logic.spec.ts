@@ -6,20 +6,24 @@ import {
   type Progress,
   type Situation,
 } from "../src/lib/guidance";
-import { cityOfLink, fromCityTime, toCityTime } from "../src/lib/city";
+import { cityOfLink, fromCityTime, toCityTime, zoneAt } from "../src/lib/city";
 import { inkOn, luminance } from "../src/lib/ink";
 import { readHash, writeHash } from "../src/lib/share-link";
 import { sunPosition } from "../src/lib/sun";
 import { TrackPath } from "../src/lib/track-path";
-import { liveTrip, PLACES, plannedTrip, START } from "./fake-city";
+import type { TripRoute } from "../src/services/api";
+import cities from "../../cities.json" with { type: "json" };
+import { LANGUAGES, translate } from "../src/lib/i18n";
+import { liveTrip, PLACES, plannedTrip, rideAndTrain, START } from "./fake-city";
+import { sentences, sourceFiles, untranslated } from "./visible-text";
 
 const NOW = 1_800_000_000;
 const BOARD = NOW + 600;
 const coords = ([lng, lat]: [number, number]) => ({ lng, lat });
 
-function rider(options: { delay?: number; blind?: boolean } = {}) {
-  const route = plannedTrip(NOW);
-  let progress: Progress = startProgress(options.blind ? null : START);
+function rider(options: { delay?: number; blind?: boolean; route?: TripRoute; from?: typeof START } = {}) {
+  const route = options.route ?? plannedTrip(NOW);
+  let progress: Progress = startProgress(options.blind ? null : options.from ?? START);
   return {
     /** Where they are, at a time in seconds after NOW. */
     at(seconds: number, place: [number, number] | null, change: Partial<Situation> = {}) {
@@ -37,6 +41,8 @@ function rider(options: { delay?: number; blind?: boolean } = {}) {
   };
 }
 const start: [number, number] = [START.lng, START.lat];
+/** Two kilometres short of Alpha. */
+const SUBURB: [number, number] = [-114.07, 51.0225];
 
 test("a whole trip, door to door", () => {
   const r = rider();
@@ -102,6 +108,25 @@ test("without live data it falls back to the timetable", () => {
   expect(BOARD).toBeGreaterThan(NOW + 490);
 });
 
+test("driving to the station allows for parking", () => {
+  const r = rider({ route: rideAndTrain(NOW, "drive"), from: coords(SUBURB) });
+  // 240 s of road and 240 s of parking before a train at 600 s, and some in hand.
+  expect(r.at(-120, SUBURB).headline).toBe("Leave in 3 min");
+  expect(r.at(30, SUBURB).headline).toBe("Leave now");
+  expect(r.at(150, [-114.07, 51.03])).toMatchObject({
+    phase: "walk", // on the way, whatever the way is
+    headline: "Drive to Alpha park and ride",
+  });
+  // Anywhere in the lot counts as there.
+  expect(r.at(300, [-114.0715, 51.0425]).phase).toBe("wait");
+});
+
+test("a drive that can no longer make the train says so", () => {
+  const r = rider({ route: rideAndTrain(NOW, "drive"), from: coords(SUBURB) });
+  r.at(200, SUBURB);
+  expect(r.at(560, SUBURB).headline).toBe("You'll probably miss the Red Line train");
+});
+
 test("links survive a round trip, and bad ones are ignored", () => {
   const trip = {
     kind: "trip" as const,
@@ -145,6 +170,15 @@ test("times are the city's, wherever the device is", () => {
   expect(fromCityTime("2025-07-15T00:05").toISOString()).toBe("2025-07-15T06:05:00.000Z");
 });
 
+test("Alberta and BC keep one time all year, even on a device that hasn't heard", () => {
+  // Whatever time zone rules this machine has.
+  expect(toCityTime(new Date("2026-12-25T18:00:00Z"))).toBe("2026-12-25T12:00");
+  expect(fromCityTime("2026-12-25T12:00").toISOString()).toBe("2026-12-25T18:00:00.000Z");
+  expect(toCityTime(new Date("2026-10-31T18:00:00Z"))).toBe("2026-10-31T12:00");
+  expect(zoneAt(new Date("2026-12-25"), cities.find((c) => c.id === "vancouver"))).toBe("Etc/GMT+7");
+  expect(zoneAt(new Date("2026-12-25"), cities.find((c) => c.id === "toronto"))).toBe("America/Toronto");
+});
+
 test("a link says which city it is about", () => {
   expect(cityOfLink("#commute=work")).toBe(null); // whichever they are in
   expect(cityOfLink("#commute=work&city=toronto")).toBe("toronto");
@@ -163,4 +197,28 @@ test("lettering can be read on any route's colour", () => {
   }
   expect(inkOn("#22c55e")).toBe("#000000");
   expect(inkOn("#DC143C")).toBe("#ffffff");
+});
+
+test("nothing on screen is left out of translation", () => {
+  const meant = [
+    /city-picker\.tsx:\d+ Language \/ Langue$/, // in both languages at once
+    /splash-screen\.tsx:\d+ @keyframes/, // a style sheet
+  ];
+  const found = sourceFiles().flatMap(untranslated);
+  expect(found.filter((text) => !meant.some((m) => m.test(text)))).toEqual([]);
+});
+
+test("every sentence is in every language, with the same blanks", () => {
+  const names = cities.flatMap((c) => c.lines.flatMap((l) => [l.label, l.name]));
+  const same = /^(West Coast Express|Capital|Metro|Valley|Expo|Millennium|Canada)$/;
+  const wanted = new Set([...sourceFiles().flatMap(sentences), ...names.filter((n) => !same.test(n))]);
+  const blanks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const [code, { words }] of Object.entries(LANGUAGES)) {
+    if (code === "en") continue;
+    expect([...wanted].filter((text) => !(text in words)), `missing from ${code}`).toEqual([]);
+    for (const [english, text] of Object.entries(words)) {
+      expect(blanks(text), english).toEqual(blanks(english));
+    }
+  }
+  expect(translate("fr", "Leave by {time}", { time: "8 h 05" })).toBe("Partez avant 8 h 05");
 });

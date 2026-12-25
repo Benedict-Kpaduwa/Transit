@@ -13,7 +13,9 @@ The cities come from `../cities.json`, which is bundled into the app. A deployed
 
 ## Features
 - **My commute**: when to leave for work and home, and on what (`/commute/options`, `/commute/next`). "Tell me when to leave" sets local notifications two weeks ahead at the usual times (`Services/CommuteReminders.swift`). The next one is moved to match live times whenever the app is open or iOS wakes it. No push server, so no paid developer account is needed. The cost is that a delay which starts while the app is closed may not be noticed in time.
-- **Leave at / arrive by** in Directions.
+- **Leave at / arrive by** in Directions, and five ways to go: transit, park and ride, bike, drive and walk.
+- **Changes and disruptions**: how likely a change is to work, trips around a line that is down, and "Find a way without" a route that has an alert.
+- **French**: `Localizable.xcstrings`, following the phone's language or the app's own in iOS Settings. Wrap text that isn't a literal in a SwiftUI view in `String(localized:)`. Names that come with the data (lines, "Subway") go through `City.named`.
 - **Lock screen**: a trip under way is a Live Activity (`CalgaryTransitWidgets`, `Shared/TripActivity.swift`), updated by the app itself.
 - **Vehicles** glide between reports, trains along their track (`Models/Motion.swift`). Tap one for its next stops.
 - **Cities**: `Models/City.swift`. Choosing another replaces the whole `AppModel`, and saved things are kept per city.

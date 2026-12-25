@@ -1,5 +1,6 @@
-import { CITY } from "@/lib/city";
+import { CITY, RAIL } from "@/lib/city";
 import { Train, MapPin, Wifi } from "lucide-react";
+import { plural, t } from "@/lib/i18n";
 
 interface SplashStep {
   label: string;
@@ -12,7 +13,7 @@ interface SplashScreenProps {
   steps?: SplashStep[];
 }
 
-const DEFAULT_STEPS: SplashStep[] = [{ label: "Loading transit data", done: false }];
+const DEFAULT_STEPS: SplashStep[] = [{ label: t("Loading transit data"), done: false }];
 
 const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
   const total = steps.length;
@@ -21,7 +22,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
 
   // Leave a little headroom until the app actually swaps in.
   const progress = total === 0 ? 90 : Math.min(95, Math.round((completed / total) * 100));
-  const statusText = current ? `${current.label}…` : "Almost ready…";
+  const statusText = current ? `${current.label}…` : t("Almost ready…");
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-[#0a0a0f] py-6">
@@ -75,11 +76,11 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
         {/* Title — matches the app's display weight (font-black). */}
         <h1 className="text-4xl font-black mb-2 tracking-tight">
           <span className="bg-gradient-to-r from-blue-400 via-white to-red-400 bg-clip-text text-transparent">
-            {CITY.name} Transit
+            {t("{city} Transit", { city: CITY.name })}
           </span>
         </h1>
         <p className="text-zinc-400 text-sm font-medium tracking-widest uppercase mb-8">
-          Real-Time Tracker
+          {t("Real-Time Tracker")}
         </p>
 
         {/* Progress bar — driven by real load milestones. */}
@@ -87,7 +88,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
           <div
             className="h-1.5 bg-zinc-800 rounded-full overflow-hidden"
             role="progressbar"
-            aria-label={`Loading ${CITY.name} Transit`}
+            aria-label={t("Loading {city} Transit", { city: CITY.name })}
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -105,7 +106,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
           {CITY.lines.map((line) => (
             <div key={line.name} className="flex items-center gap-2 text-zinc-400">
               <div className="size-2.5 rounded-full" style={{ backgroundColor: line.color }} />
-              <span className="text-xs font-medium">{line.label}</span>
+              <span className="text-xs font-medium">{t(line.label)}</span>
             </div>
           ))}
         </div>
@@ -113,17 +114,17 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
         <div className="flex items-center justify-center gap-8 mt-10 text-zinc-400">
           <div className="flex flex-col items-center gap-1">
             <MapPin className="w-4 h-4" />
-            <span className="text-xs uppercase tracking-wider">{CITY.rail}</span>
+            <span className="text-xs uppercase tracking-wider">{RAIL}</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">
             <Train className="w-4 h-4" />
-            <span className="text-xs uppercase tracking-wider">{CITY.lines.length} Lines</span>
+            <span className="text-xs uppercase tracking-wider">{plural(CITY.lines.length, "{n} line", "{n} lines")}</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">
             <Wifi className="w-4 h-4" />
-            <span className="text-xs uppercase tracking-wider">Live Data</span>
+            <span className="text-xs uppercase tracking-wider">{t("Live Data")}</span>
           </div>
         </div>
       </div>

@@ -31,6 +31,7 @@ import { getRouteShape, type RouteShape, type TripSegment } from "@/services/api
 import { useMapStore } from "@/stores/useMapStore";
 import { useTheme } from "@/stores/use-theme-store";
 import type { BusStop, LngLat, Station, TrackLine } from "@/types";
+import { t } from "@/lib/i18n";
 
 const CAMERA = {
   speed: MAP_CONSTANTS.CAMERA.SPEED,
@@ -379,7 +380,7 @@ export default function Map({ stations, tracks }: MapProps) {
     [map, setTrackedVehicle]
   );
 
-  const problem = location.error ?? (routeError ? "Couldn't load that route" : null);
+  const problem = location.error ?? (routeError ? t("Couldn't load that route") : null);
   const resetView = useCallback(() => map?.flyTo(HOME_VIEW), [map]);
 
   return (
@@ -477,7 +478,7 @@ export default function Map({ stations, tracks }: MapProps) {
             />
             {routeShape.properties.route_long_name || routeShape.properties.route_short_name}
             <X className="size-3.5 text-zinc-400" />
-            <span className="sr-only">Hide route</span>
+            <span className="sr-only">{t("Hide route")}</span>
           </button>
         )}
 
@@ -505,7 +506,7 @@ export default function Map({ stations, tracks }: MapProps) {
                 location.clearError();
                 setRouteError(false);
               }}
-              aria-label="Dismiss"
+              aria-label={t("Dismiss")}
               className="-m-1 rounded-full p-1.5"
             >
               <X className="size-4" />

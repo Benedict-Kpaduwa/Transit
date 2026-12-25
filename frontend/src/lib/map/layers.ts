@@ -235,7 +235,7 @@ export function drawTrip(map: MapboxMap, segments: TripSegment[] | null) {
     features: legs.map((s) =>
       line(s.geometry.coordinates, {
         walk: s.type === "walk",
-        color: s.type === "drive" ? "#4285F4" : s.color ?? "#22c55e",
+        color: s.type === "drive" ? "#4285F4" : s.type === "bike" ? "#0D9488" : s.color ?? "#22c55e",
       })
     ),
   });

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMapStore } from "@/stores/useMapStore";
 import type { Coords } from "@/services/api";
+import { t } from "@/lib/i18n";
 
 const MESSAGES: Record<number, string> = {
-  1: "Location is blocked. Allow it in your browser's site settings.",
-  2: "Location unavailable",
-  3: "Location request timed out",
+  1: t("Location is blocked. Allow it in your browser's site settings."),
+  2: t("Location unavailable"),
+  3: t("Location request timed out"),
 };
 
 /** Browser geolocation. The result is shared through the map store. */
@@ -23,7 +24,7 @@ export function useUserLocation() {
   const locate = useCallback(
     (onFound?: (location: Coords) => void) => {
       if (!("geolocation" in navigator)) {
-        setError("Geolocation is not supported by your browser");
+        setError(t("Geolocation is not supported by your browser"));
         return;
       }
       setError(null);
@@ -37,7 +38,7 @@ export function useUserLocation() {
         },
         ({ code }) => {
           setIsLocating(false);
-          setError(MESSAGES[code] ?? "Couldn't get your location");
+          setError(MESSAGES[code] ?? t("Couldn't get your location"));
         },
         { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }
       );

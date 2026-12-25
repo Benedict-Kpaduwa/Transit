@@ -6,6 +6,7 @@ import { SidebarContext, useSidebar } from "@/context/sidebar-context";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "./tooltip";
+import { t } from "@/lib/i18n";
 
 const SIDEBAR_WIDTH_ICON = "4.5rem";
 
@@ -82,7 +83,7 @@ export function Sidebar({ children, className }: React.ComponentProps<"div">) {
 
   return (
     <aside
-      aria-label="Search and departures"
+      aria-label={t("Search and departures")}
       data-state={state}
       className={cn(
         "group sticky top-0 z-20 hidden h-dvh transition-[width] duration-300 ease-in-out md:block shrink-0",
@@ -159,7 +160,7 @@ export function SidebarTrigger({ className }: { className?: string }) {
           state === "collapsed" && "rotate-180 text-sidebar-primary"
         )}
       />
-      <span className="sr-only">Sidebar</span>
+      <span className="sr-only">{t("Sidebar")}</span>
     </Button>
   );
 }

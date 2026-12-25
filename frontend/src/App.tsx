@@ -3,6 +3,7 @@ import AppContent from "@/components/layout/app-content";
 import AppShell from "@/components/layout/app-shell";
 import AppSidebar from "@/components/layout/app-sidebar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { t } from "@/lib/i18n";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,7 +28,7 @@ const App = () => {
           onClick={() => document.querySelector<HTMLElement>(".mapboxgl-canvas")?.focus()}
           className="sr-only z-[70] rounded-lg bg-white px-4 py-2 font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4 max-md:hidden"
         >
-          Skip to the map
+          {t("Skip to the map")}
         </button>
         <AppSidebar />
         <AppContent variant="sidebar">

@@ -5,6 +5,7 @@ import { useNearbyArrivals } from "@/hooks/queries";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { formatDistance } from "@/lib/format";
 import { useMapStore } from "@/stores/useMapStore";
+import { t } from "@/lib/i18n";
 
 /** Stations are farther apart than bus stops, so look further for them. */
 const SEARCH = {
@@ -33,19 +34,21 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
         ) : (
           <LocateFixed className="size-3.5 shrink-0" />
         )}
-        {error ?? "Use my location to see departures"}
+        {error ?? t("Use my location to see departures")}
       </button>
     );
   }
   if (isLoading) {
-    return <Loading label="Loading departures" className="mx-auto my-4" />;
+    return <Loading label={t("Loading departures")} className="mx-auto my-4" />;
   }
   if (!stops?.length) {
     return (
       <p className="px-3 py-3 text-xs text-zinc-600 dark:text-zinc-400">
         {isError
-          ? "Couldn't load departures"
-          : `No ${vehicleType === "CTrain" ? "stations" : "bus stops"} within ${formatDistance(SEARCH[vehicleType].radius)}`}
+          ? t("Couldn't load departures")
+          : t(vehicleType === "CTrain" ? "No stations within {distance}" : "No bus stops within {distance}", {
+              distance: formatDistance(SEARCH[vehicleType].radius),
+            })}
       </p>
     );
   }
@@ -69,7 +72,7 @@ export default function NearbyDepartures({ vehicleType }: { vehicleType: "CTrain
             />
           ))}
           {!arrivals.length && (
-            <p className="px-2 text-xs text-zinc-600 dark:text-zinc-400">No departures soon</p>
+            <p className="px-2 text-xs text-zinc-600 dark:text-zinc-400">{t("No departures soon")}</p>
           )}
         </div>
       ))}

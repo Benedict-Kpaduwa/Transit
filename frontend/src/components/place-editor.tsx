@@ -4,8 +4,20 @@ import { X } from "lucide-react";
 import { useGeocode } from "@/hooks/queries";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useSavedStore } from "@/stores/useSavedStore";
+import { plural, t } from "@/lib/i18n";
 
 /** Type an address, pick it, done. */
+const WORDS = {
+  home: {
+    set: t("Set home"), address: t("Address for home"), where: t("Where is home?"),
+    remove: t("Remove home"),
+  },
+  work: {
+    set: t("Set work"), address: t("Address for work"), where: t("Where is work?"),
+    remove: t("Remove work"),
+  },
+};
+
 export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; onDone: () => void }) {
   const [text, setText] = useState("");
   const query = useDebounce(text, 300);
@@ -16,7 +28,7 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
   return (
     <form
       {...panel}
-      aria-label={`Set ${slot}`}
+      aria-label={WORDS[slot].set}
       onSubmit={(e) => {
         e.preventDefault();
         if (!results?.length) return;
@@ -31,16 +43,16 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
-          aria-label={`Address for ${slot}`}
-          placeholder={current?.name ?? `Where is ${slot}?`}
+          aria-label={WORDS[slot].address}
+          placeholder={current?.name ?? WORDS[slot].where}
           className="min-w-0 flex-1 rounded-lg bg-zinc-500/10 px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
-        <button type="button" onClick={onDone} className="p-2 text-zinc-600 dark:text-zinc-400" aria-label="Cancel">
+        <button type="button" onClick={onDone} className="p-2 text-zinc-600 dark:text-zinc-400" aria-label={t("Cancel")}>
           <X className="size-4" />
         </button>
       </div>
       <p role="status" className="sr-only">
-        {query.trim().length >= 2 && results && !isFetching && `${results.length} places found`}
+        {query.trim().length >= 2 && results && !isFetching && plural(results.length, "{n} place found", "{n} places found")}
       </p>
       {query.trim().length >= 2 && (
         <ul className="mt-1">
@@ -61,7 +73,7 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
           ))}
           {!results?.length && (
             <li className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-              {isError ? "Search is unavailable" : isFetching ? "Searching…" : "No matches"}
+              {isError ? t("Search is unavailable") : isFetching ? t("Searching…") : t("No matches")}
             </li>
           )}
         </ul>
@@ -75,7 +87,7 @@ export default function PlaceEditor({ slot, onDone }: { slot: "home" | "work"; o
           }}
           className="mt-1 p-2 text-xs text-red-700 dark:text-red-400"
         >
-          Remove {slot}
+          {WORDS[slot].remove}
         </button>
       )}
     </form>

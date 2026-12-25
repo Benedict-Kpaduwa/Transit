@@ -1,0 +1,39 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "May be out of date. Open the app for the latest.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peut-être périmé. Ouvrez l'application pour les dernières infos."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Open the app for the latest.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez l'application pour les dernières infos."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "arrive %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "arrivée à %@"
+          }
+        }
+      },
+      "extractionState": "manual"
+    }
+  },
+  "version": "1.0"
+}

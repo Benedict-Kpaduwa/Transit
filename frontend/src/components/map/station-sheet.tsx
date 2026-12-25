@@ -10,6 +10,7 @@ import { useStationArrivals } from "@/hooks/queries";
 import { useSheetDrag } from "@/hooks/useSheetDrag";
 import { useMapStore } from "@/stores/useMapStore";
 import type { Station } from "@/types";
+import { t } from "@/lib/i18n";
 
 const EXIT_MS = 260;
 
@@ -79,7 +80,7 @@ export default function StationSheet({
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {shown.lines.map((line) => (
                 <RouteBadge key={line.name} color={line.color}>
-                  {line.label}
+                  {t(line.label)}
                 </RouteBadge>
               ))}
             </div>
@@ -96,18 +97,18 @@ export default function StationSheet({
           <button
             onClick={onClose}
             className="-m-1 rounded-full p-2 text-zinc-400 hover:bg-zinc-800"
-            aria-label="Close station"
+            aria-label={t("Close station")}
           >
             <X className="size-4" />
           </button>
         </div>
 
         <h3 className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-400">
-          Departures
+          {t("Departures")}
         </h3>
         <div data-sheet-scroll className="mt-1 max-h-56 touch-pan-y overflow-y-auto short:max-h-none">
           {isLoading ? (
-            <Loading label="Loading departures" className="my-3" />
+            <Loading label={t("Loading departures")} className="my-3" />
           ) : arrivals?.length ? (
             arrivals.map((arrival) => (
               <DepartureRow
@@ -118,7 +119,7 @@ export default function StationSheet({
             ))
           ) : (
             <p className="py-2 text-xs text-zinc-400">
-              {isError ? "Couldn't load departures" : "No departures in the next 3 hours"}
+              {isError ? t("Couldn't load departures") : t("No departures in the next 3 hours")}
             </p>
           )}
         </div>
@@ -126,7 +127,7 @@ export default function StationSheet({
           onClick={() => getDirectionsTo({ name: shown.name, coordinates: shown.coords })}
           className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold hover:bg-blue-700"
         >
-          <Navigation className="size-4" /> Directions here
+          <Navigation className="size-4" /> {t("Directions here")}
         </button>
       </section>
     </div>

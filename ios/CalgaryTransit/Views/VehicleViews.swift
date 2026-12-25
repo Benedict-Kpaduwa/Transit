@@ -3,7 +3,8 @@ import SwiftUI
 extension Vehicle {
     /// "Red Line train to Tuscany, next stop Sunnyside"
     var spoken: String {
-        name + (headsign.map { " to \($0)" } ?? "") + (nextStop.map { ", next stop \($0)" } ?? "")
+        (headsign.map { String(localized: "vehicle to", defaultValue: "\(name) to \($0)") } ?? name)
+            + (nextStop.map { ", " + String(localized: "next stop \($0)") } ?? "")
     }
 }
 
@@ -19,19 +20,19 @@ struct VehicleDetailView: View {
 
     private func status(_ vehicle: Vehicle) -> (text: String, color: Color) {
         guard vehicle.isTrain ? vehicle.realtime : trip?.realtime == true else {
-            return ("Timetable only, no live prediction", .quiet)
+            return (String(localized: "Timetable only, no live prediction"), .quiet)
         }
         let late: Double
         if vehicle.isTrain {
             late = vehicle.delay
         } else {
-            guard let next = ahead.first else { return ("Live", .good) }
+            guard let next = ahead.first else { return (String(localized: "Live"), .good) }
             late = next.time.timeIntervalSince(next.scheduled)
         }
         let minutes = Int((late / 60).rounded())
-        if minutes >= 2 { return ("\(minutes) min late", .caution) }
-        if minutes <= -2 { return ("\(-minutes) min early", .caution) }
-        return ("On time", .good)
+        if minutes >= 2 { return (String(localized: "\(minutes) min late"), .caution) }
+        if minutes <= -2 { return (String(localized: "\(-minutes) min early"), .caution) }
+        return (String(localized: "On time"), .good)
     }
 
     var body: some View {
@@ -41,7 +42,7 @@ struct VehicleDetailView: View {
                     Reflow {
                         LineBadge(text: vehicle.badgeText, color: vehicle.tint)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(vehicle.headsign.map { "To \($0)" } ?? vehicle.name).font(.headline)
+                            Text(vehicle.headsign.map { String(localized: "To \($0)") } ?? vehicle.name).font(.headline)
                             let status = status(vehicle)
                             Text(status.text).font(.subheadline).foregroundStyle(status.color)
                         }
@@ -61,7 +62,7 @@ struct VehicleDetailView: View {
                 if trip != nil, ahead.isEmpty { Text("No more stops.").foregroundStyle(.quiet) }
                 ForEach(Array(ahead.enumerated()), id: \.offset) { _, stop in
                     Reflow {
-                        Text(stop.name ?? "Stop")
+                        Text(stop.name ?? String(localized: "Stop"))
                         Spacer(minLength: 0)
                         Text(stop.time.cityTime).monospacedDigit().fontWeight(.semibold)
                     }
@@ -71,7 +72,7 @@ struct VehicleDetailView: View {
                 SectionTitle("Next stops")
             }
         }
-        .navigationTitle((model.vehicle(id) ?? known)?.name ?? "Vehicle")
+        .navigationTitle((model.vehicle(id) ?? known)?.name ?? String(localized: "Vehicle"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("Close") { model.goHome() } }
@@ -119,7 +120,7 @@ struct NetworkListView: View {
                         Reflow {
                             LineBadge(text: vehicle.badgeText, color: vehicle.tint)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(vehicle.headsign.map { "To \($0)" } ?? vehicle.name).foregroundStyle(Color.primary)
+                                Text(vehicle.headsign.map { String(localized: "To \($0)") } ?? vehicle.name).foregroundStyle(Color.primary)
                                 if let next = vehicle.nextStop {
                                     Text("Next: \(next)").font(.caption).foregroundStyle(.quiet)
                                 }

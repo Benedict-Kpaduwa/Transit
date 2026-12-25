@@ -25,9 +25,10 @@ from py_vapid.utils import b64urlencode
 from pydantic import BaseModel, Field, field_validator
 
 from config import settings
-from services import commute as commutes
+from services import commute as commutes, language
 from services.city import CITY, LOCAL_TZ
 from services.gtfs_static import GtfsStore, get_store
+from services.language import tr
 from services.realtime import TripUpdate, get_alerts, get_trip_updates, resolve
 
 log = logging.getLogger("transit.push")
@@ -84,6 +85,7 @@ class Wishes(BaseModel):
     routes: List[str] = Field(default=[], max_length=100)
     commute: Optional[commutes.Commute] = None
     lead_minutes: int = Field(10, ge=0, le=60)
+    lang: language.Language = "en"
 
 
 class Message(NamedTuple):
@@ -101,6 +103,7 @@ class Subscriber(NamedTuple):
     lead_minutes: int
     seen: Dict[str, int]  # alert id -> when it was last in the feed
     told: dict  # the commute last announced
+    lang: str
 
 
 # ----------------------------------------------------------------------
@@ -112,7 +115,7 @@ CREATE TABLE IF NOT EXISTS subscribers (
     id TEXT PRIMARY KEY, address TEXT NOT NULL,
     routes TEXT NOT NULL, commute TEXT, lead_minutes INTEGER NOT NULL,
     seen TEXT NOT NULL DEFAULT '{}', told TEXT NOT NULL DEFAULT '{}',
-    renewed INTEGER NOT NULL
+    renewed INTEGER NOT NULL, lang TEXT NOT NULL DEFAULT 'en'
 ) WITHOUT ROWID
 """
 
@@ -127,6 +130,9 @@ class Subscribers:
         self.path = path
         with self._connect() as db:
             db.execute(_SCHEMA)
+            if "lang" not in {c[1] for c in db.execute("PRAGMA table_info(subscribers)")}:
+                # From before there was a choice.
+                db.execute("ALTER TABLE subscribers ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'")
         path.chmod(0o600)
 
     def _connect(self) -> sqlite3.Connection:
@@ -149,16 +155,17 @@ class Subscribers:
             seen = json.loads(before[1]) if before else {}
             seen |= {a["id"]: int(now) for a in alerts or [] if added & set(a["routes"])}
             db.execute(
-                """INSERT INTO subscribers (id, address, routes, commute, lead_minutes, seen, renewed)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO subscribers (id, address, routes, commute, lead_minutes, seen, renewed, lang)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (id) DO UPDATE SET
                        address = excluded.address, routes = excluded.routes,
                        commute = excluded.commute, lead_minutes = excluded.lead_minutes,
-                       seen = excluded.seen, renewed = excluded.renewed""",
+                       seen = excluded.seen, renewed = excluded.renewed,
+                       lang = excluded.lang""",
                 (
                     key, wishes.subscription.model_dump_json(), json.dumps(wishes.routes),
                     wishes.commute.model_dump_json() if wishes.commute else None,
-                    wishes.lead_minutes, json.dumps(seen), int(now),
+                    wishes.lead_minutes, json.dumps(seen), int(now), wishes.lang,
                 ),
             )
         return not before
@@ -166,15 +173,16 @@ class Subscribers:
     def all(self) -> List[Subscriber]:
         with self._connect() as db:
             rows = db.execute(
-                "SELECT id, address, routes, commute, lead_minutes, seen, told FROM subscribers"
+                """SELECT id, address, routes, commute, lead_minutes, seen, told, lang
+                   FROM subscribers"""
             ).fetchall()
         return [
             Subscriber(
                 key, json.loads(address), json.loads(routes),
                 commutes.Commute.model_validate_json(commute) if commute else None,
-                lead, json.loads(seen), json.loads(told),
+                lead, json.loads(seen), json.loads(told), lang,
             )
-            for key, address, routes, commute, lead, seen, told in rows
+            for key, address, routes, commute, lead, seen, told, lang in rows
         ]
 
     def any(self) -> bool:
@@ -209,20 +217,24 @@ def _link(**params: str) -> str:
 
 
 def _clock(stamp: float) -> str:
-    return datetime.fromtimestamp(stamp, LOCAL_TZ).strftime("%-I:%M %p").lower()
+    return language.clock(datetime.fromtimestamp(stamp, LOCAL_TZ))
 
 
 def _first_ride(plan: dict) -> str:
     ride = plan["rides"][0]
     late = round((ride["departs"] - ride["scheduled"]) / 60)
     how = (
-        "" if not ride["realtime"] else f" ({late} min late)" if late >= 2 else " (on time)"
+        "" if not ride["realtime"]
+        else tr(" ({count} min late)", count=late) if late >= 2 else tr(" (on time)")
     )
     changes = len(plan["rides"]) - 1
-    more = f", {changes} change{'s' if changes > 1 else ''}" if changes else ""
-    return (
-        f"{ride['name']} at {_clock(ride['departs'])}{how} from {ride['from']}{more}. "
-        f"Arrive {_clock(plan['arrive_at'])}."
+    more = "" if not changes else (
+        tr(", 1 change") if changes == 1 else tr(", {count} changes", count=changes)
+    )
+    return tr(
+        "{name} at {time}{how} from {stop}{changes}. Arrive {arrival}.",
+        name=commutes.ride_name(ride["name"]), time=_clock(ride["departs"]), how=how, stop=ride["from"],
+        changes=more, arrival=_clock(plan["arrive_at"]),
     )
 
 
@@ -247,10 +259,10 @@ def alert_messages(
 
     if len(fresh) > MAX_SEPARATE_ALERTS:
         body = "\n".join(f"{routes(a)}: {a['title']}" for a in fresh[:6])
-        return [Message(f"{len(fresh)} new alerts on your routes", body, "alerts", _link(alerts="1"))], seen
+        return [Message(tr("{count} new alerts on your routes", count=len(fresh)), body, "alerts", _link(alerts="1"))], seen
     return [
         Message(
-            f"Route {routes(a)}: {a['title']}", a["description"][:300], f"alert-{a['id']}",
+            tr("Route {routes}: {title}", routes=routes(a), title=a["title"]), a["description"][:300], f"alert-{a['id']}",
             _link(alerts="1"),
         )
         for a in fresh
@@ -287,8 +299,8 @@ def commute_message(
         if again:
             return None, told
         return Message(
-            "Your commute needs another look",
-            "A stop on it has changed. Open the app to update it.", "commute", link,
+            tr("Your commute needs another look"),
+            tr("A stop on it has changed. Open the app to update it."), "commute", link,
         ), {"key": key, "done": True}
     known = (store, updates, coming.direction, coming.way, coming.target, now)
 
@@ -303,13 +315,16 @@ def commute_message(
         plan = commutes.journey(*known)
         if plan is None:
             return None, told
-        what = f"The {_clock(told['scheduled'])} {told['name']}"
+        what = {"time": _clock(told["scheduled"]), "name": commutes.ride_name(told["name"])}
         if departs is None:
-            title = f"{what} is cancelled"
+            title = tr("The {time} {name} is cancelled", **what)
         else:
             late = round((departs - told["scheduled"]) / 60)
-            title = f"{what} is {late} min late" if late > 0 else f"{what} is back on time"
-        body = f"Leave by {_clock(plan['leave_at'])}. {_first_ride(plan)}"
+            title = (
+                tr("The {time} {name} is {count} min late", count=late, **what) if late > 0
+                else tr("The {time} {name} is back on time", **what)
+            )
+        body = tr("Leave by {time}. {ride}", time=_clock(plan["leave_at"]), ride=_first_ride(plan))
         changes = told["changes"] + 1
         return Message(title, body, "commute", link), {
             **_telling(key, plan), "changes": changes, "done": changes >= MAX_CHANGES
@@ -324,11 +339,21 @@ def commute_message(
         return None, told
     lines = [_first_ride(plan)]
     if gone := commutes.cancelled_ride(*known):
-        lines.append(f"The {_clock(gone['scheduled'])} {gone['name']} is cancelled.")
-    lines += [f"Alert: {a['title']}" for a in commutes.affecting(alerts, plan)[:2]]
-    when = "now" if plan["leave_at"] <= now + 60 else f"by {_clock(plan['leave_at'])}"
+        lines.append(
+            tr("The {time} {name} is cancelled", time=_clock(gone["scheduled"]), name=commutes.ride_name(gone["name"]))
+            + "."
+        )
+    lines += [tr("Alert: {title}", title=a["title"]) for a in commutes.affecting(alerts, plan)[:2]]
+    # Whole sentences, so that each can be translated.
+    if plan["leave_at"] <= now + 60:
+        title = {"work": tr("Leave now for work"), "home": tr("Leave now for home")}
+    else:
+        by = {"time": _clock(plan["leave_at"])}
+        title = {
+            "work": tr("Leave by {time} for work", **by), "home": tr("Leave by {time} for home", **by)
+        }
     return (
-        Message(f"Leave {when} for {coming.direction}", "\n".join(lines), "commute", link),
+        Message(title[coming.direction], "\n".join(lines), "commute", link),
         {**_telling(key, plan), "changes": 0},
     )
 
@@ -416,6 +441,7 @@ def _tick(
 ) -> None:
     for subscriber in subscribers.all():
         try:
+            language.use(subscriber.lang)
             messages, seen = alert_messages(subscriber, alerts, now)
             leave, told = commute_message(subscriber, store, updates, alerts, now)
             for message in [*messages, *([leave] if leave else [])]:
@@ -444,13 +470,14 @@ def open_store() -> bool:
 
 
 async def subscribe(wishes: Wishes) -> None:
+    language.use(wishes.lang)
     alerts = await get_alerts()
     new = await asyncio.to_thread(_subscribers.save, wishes, alerts, time.time())
     if not new:
         return
     hello = Message(
-        "Notifications are on",
-        "You'll hear when it's time to leave, and about trouble on routes you watch.",
+        tr("Notifications are on"),
+        tr("You'll hear when it's time to leave, and about trouble on routes you watch."),
         "hello", _link(alerts="1"),
     )
     try:

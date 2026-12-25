@@ -2,6 +2,7 @@ import axios from "axios";
 import { CITY, lineNamed } from "@/lib/city";
 import { TrackPath } from "@/lib/track-path";
 import type { BusStop, LngLat, Station, TrackLine } from "@/types";
+import { language } from "@/lib/i18n";
 
 /** Each city has a server of its own. */
 export const API_URL = `${import.meta.env.VITE_API_BASE_URL || "/api"}/${CITY.id}`;
@@ -25,14 +26,18 @@ export function reportError(message: string, stack = ""): void {
 const api = axios.create({
   baseURL: API_URL,
   timeout: 45_000,
+  paramsSerializer: { indexes: null }, // a=1&a=2, as the server reads lists
 });
+
+/** The server words its own answers. Left out for English, which is what it says anyway. */
+const inWords = language === "en" ? {} : { lang: language };
 
 /** GET that lets errors through, so queries can retry and report them. */
 async function get<T>(
   url: string,
-  params?: Record<string, string | number | undefined>
+  params?: Record<string, string | number | string[] | undefined>
 ): Promise<T> {
-  const { data } = await api.get<T>(url, { params });
+  const { data } = await api.get<T>(url, { params: { ...params, ...inWords } });
   return data;
 }
 
@@ -302,7 +307,7 @@ export const getCommuteOptions = async (question: {
   destination: LngLat;
   days: number[];
   time: string;
-}) => (await api.post<{ options: CommuteOption[] }>("/commute/options", question)).data.options;
+}) => (await api.post<{ options: CommuteOption[] }>("/commute/options", question, { params: inWords })).data.options;
 
 /** What the server keeps for a subscriber, and what it works the next trip out from. */
 export interface CommutePlan {
@@ -312,7 +317,7 @@ export interface CommutePlan {
 }
 
 export const getNextCommute = async (plan: CommutePlan) =>
-  (await api.post<NextCommute>("/commute/next", plan)).data;
+  (await api.post<NextCommute>("/commute/next", plan, { params: inWords })).data;
 
 export const getPushKey = async () => (await get<{ key: string }>("/push/key")).key;
 
@@ -321,6 +326,7 @@ export const subscribeToPush = (wishes: {
   routes: string[];
   commute: CommutePlan | null;
   lead_minutes: number;
+  lang: string;
 }) => api.post("/push/subscribe", wishes);
 
 export const unsubscribeFromPush = (endpoint: string) => api.post("/push/unsubscribe", { endpoint });
@@ -359,7 +365,7 @@ export interface NavigationStep {
 }
 
 export interface TripSegment {
-  type: "walk" | "transit" | "drive";
+  type: "walk" | "transit" | "drive" | "bike";
   trip_id?: string | null;
   instruction: string;
   from: TripStop;
@@ -384,10 +390,26 @@ export interface TripSegment {
   /** Null when nobody publishes it. */
   step_free?: boolean | null;
   alerts?: Omit<ServiceAlert, "routes">[];
+  route_id?: string;
+  /** On rides that are changed to. */
+  connection?: Connection | null;
+  /* Driving and cycling to transit only */
+  parking_seconds?: number;
+  /** "some": part of it is free. Null when nobody has said. */
+  parking_fee?: "yes" | "no" | "some" | null;
+}
+
+/** A change of vehicles, and how it usually turns out. */
+export interface Connection {
+  spare_seconds: number;
+  /** How often it works, or null until enough has been recorded. */
+  percent: number | null;
+  level: "likely" | "tight" | "risky" | null;
+  next_departure: number | null;
 }
 
 export interface ModeChip {
-  type: "walk" | "bus" | "train";
+  type: "walk" | "bus" | "train" | "drive" | "bike";
   label?: string;
   color?: string;
   minutes: number;
@@ -397,6 +419,10 @@ export interface TripRoute {
   id: string;
   segments: TripSegment[];
   mode_chips: ModeChip[];
+  /** Lines it goes around because they aren't running. */
+  avoids?: string[];
+  /** Lines it needs that aren't running. */
+  disrupted?: string[];
   summary: {
     total_duration: number;
     total_walking_distance: number;
@@ -449,12 +475,25 @@ const endpoints = (origin: Coords, destination: Coords) => ({
   dest_lat: destination.lat,
 });
 
-export const planTrip = (origin: Coords, destination: Coords, time: TripTime) =>
+/** How to get to the first stop, and routes to go without. */
+export interface TripChoices {
+  access?: "walk" | "car" | "bike";
+  avoid?: string[];
+}
+
+export const planTrip = (
+  origin: Coords,
+  destination: Coords,
+  time: TripTime,
+  { access, avoid }: TripChoices = {}
+) =>
   get<TripPlan>("/trip/plan", {
     ...endpoints(origin, destination),
     leave_time: time.leaveTime,
     arrive_by: time.arriveBy,
     accessibility: time.stepFree ? "strict" : undefined,
+    access,
+    avoid,
   });
 
 export interface SimpleDirections {
@@ -469,7 +508,7 @@ export interface SimpleDirections {
 export const getDirections = (
   origin: Coords,
   destination: Coords,
-  mode: "driving" | "walking"
+  mode: "driving" | "walking" | "cycling"
 ) =>
   get<SimpleDirections>("/directions/simple", {
     ...endpoints(origin, destination),

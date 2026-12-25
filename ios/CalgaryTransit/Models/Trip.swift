@@ -19,6 +19,13 @@ struct TripPlace: Codable {
         time = c.lossyDate(.time)
     }
 
+    init(name: String, coordinate: CLLocationCoordinate2D) {
+        self.name = name
+        self.coordinate = coordinate
+        stopId = nil
+        time = nil
+    }
+
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(name, forKey: .name)
@@ -50,22 +57,75 @@ struct TripSegment: Codable, Identifiable {
     let departureTime: Date?
     let arrivalTime: Date?
     let path: [CLLocationCoordinate2D]
+    let routeId: String?
+    /// Only for driving and cycling to transit: how long parking takes, and what it costs.
+    let parkingSeconds: Double?
+    let parkingFee: String?       // "yes", "no", "some"
+    /// How likely the change onto this ride is to work.
+    let connection: Connection?
+    let alerts: [Notice]
 
+    struct Notice: Codable, Identifiable {
+        let id: String
+        let title: String
+        let description: String?
+    }
+
+    /// A change of vehicles, and how it usually turns out.
+    struct Connection: Codable {
+        let spareSeconds: Double
+        /// How often it works. Nil until enough has been recorded.
+        let percent: Int?
+        let level: String?        // "likely", "tight", "risky"
+        let nextDeparture: Double?
+
+        var spare: String {
+            spareSeconds < 60 ? String(localized: "under a minute") : Arrival.format(minutes: Int((spareSeconds / 60).rounded()))
+        }
+        var isWorrying: Bool { level == "tight" || level == "risky" }
+    }
+
+    /// On a train or bus, rather than under their own steam.
+    var isRide: Bool { type == "transit" }
     var isWalk: Bool { type == "walk" }
+    /// Getting there, and parking.
+    var travelTime: Double { duration + (parkingSeconds ?? 0) }
+    var icon: String {
+        switch type {
+        case "walk": "figure.walk"
+        case "drive": "car.fill"
+        case "bike": "bicycle"
+        default: isCTrain ? "tram.fill" : "bus.fill"
+        }
+    }
+    /// "Walk", "Drive", "Bike" or "Ride".
+    var kind: String {
+        switch type {
+        case "walk": String(localized: "Walk")
+        case "drive": String(localized: "Drive")
+        case "bike": String(localized: "Bike")
+        default: String(localized: "Ride")
+        }
+    }
+    /// "Red Line", or "Route 9".
+    var routeName: String {
+        line ?? (isCTrain ? City.named(City.current.rail) : String(localized: "Route \(routeShortName ?? "?")"))
+    }
     var isCTrain: Bool { vehicleType == "CTrain" }
 
     var tint: Color {
-        if isWalk { return .secondary }
+        if !isRide { return .secondary }
         return Color(hex: color) ?? .busGrey
     }
 
-    var badgeText: String { routeShortName ?? "?" }
+    var badgeText: String { City.named(routeShortName ?? "?") }
 
     var minutes: Int { max(1, Int((duration / 60).rounded())) }
 
     enum CodingKeys: String, CodingKey {
         case type, instruction, vehicleType, routeShortName, line, color, headsign
         case tripId, stepFree, stops, from, to, numStops, duration, distance, departureTime, arrivalTime, geometry
+        case routeId, parkingSeconds, parkingFee, connection, alerts
     }
 
     init(from decoder: Decoder) throws {
@@ -88,11 +148,33 @@ struct TripSegment: Codable, Identifiable {
         departureTime = c.lossyDate(.departureTime)
         arrivalTime = c.lossyDate(.arrivalTime)
 
+        routeId = c.lossyString(.routeId)
+        parkingSeconds = c.lossyDouble(.parkingSeconds)
+        parkingFee = c.lossyString(.parkingFee)
+        connection = try? c.decode(Connection.self, forKey: .connection)
+        alerts = (try? c.decode([Notice].self, forKey: .alerts)) ?? []
+
         var coords = (try? c.decode(GeoGeometry.self, forKey: .geometry))?.lines.first ?? []
         if coords.count < 2, let a = from?.coordinate, let b = to?.coordinate {
             coords = [a, b]   // no usable shape: straight line between the two stops
         }
         path = coords
+    }
+
+    /// Cycling the whole way.
+    init(cycling directions: Directions, from: TripPlace, to: TripPlace, depart: Date) {
+        type = "bike"
+        instruction = String(localized: "Cycle to \(to.name ?? "")")
+        vehicleType = nil; routeShortName = nil; line = nil; color = nil; headsign = nil
+        tripId = nil; stepFree = nil; stops = []; numStops = nil; routeId = nil
+        parkingSeconds = nil; parkingFee = nil; connection = nil; alerts = []
+        self.from = from
+        self.to = to
+        duration = directions.duration
+        distance = directions.distance
+        departureTime = depart
+        arrivalTime = depart + directions.duration
+        path = directions.geometry.lines.first ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -115,10 +197,22 @@ struct TripSegment: Codable, Identifiable {
         try c.encodeIfPresent(departureTime?.timeIntervalSince1970, forKey: .departureTime)
         try c.encodeIfPresent(arrivalTime?.timeIntervalSince1970, forKey: .arrivalTime)
         try c.encode(GeoGeometry(line: path), forKey: .geometry)
+        try c.encodeIfPresent(routeId, forKey: .routeId)
+        try c.encodeIfPresent(parkingSeconds, forKey: .parkingSeconds)
+        try c.encodeIfPresent(parkingFee, forKey: .parkingFee)
+        try c.encodeIfPresent(connection, forKey: .connection)
+        try c.encode(alerts, forKey: .alerts)
     }
 }
 
 struct TripSummary: Codable {
+    init(duration: Double, depart: Date) {
+        totalDuration = duration
+        totalWalkingDistanceText = nil; transitLine = nil; numTransfers = nil; fare = nil
+        departAt = depart
+        arriveAt = depart + duration
+    }
+
     let totalDuration: Double
     let totalWalkingDistanceText: String?
     let transitLine: String?
@@ -154,16 +248,62 @@ struct TripSummary: Codable {
     }
 }
 
+/// The server's directions for one way of travelling.
+struct Directions: Decodable {
+    let duration: Double
+    let distance: Double
+    let geometry: GeoGeometry
+}
+
+/// A route the rider would rather not take.
+struct AvoidedRoute: Hashable, Identifiable {
+    let id: String
+    let name: String
+}
+
 struct TripRoute: Codable, Identifiable {
     let id = UUID()
     let segments: [TripSegment]
     let summary: TripSummary
+    /// Lines it goes around because they aren't running.
+    var avoids: [String]?
+    /// Lines it needs that aren't running.
+    var disrupted: [String]?
+
+    /// The change most likely to go wrong, if any is. Unknown odds with little time count as even.
+    var worstConnection: TripSegment.Connection? {
+        segments.compactMap(\.connection).filter(\.isWorrying).min { ($0.percent ?? 50) < ($1.percent ?? 50) }
+    }
+
+    /// What is unusual about it, in words: a line that's down, or a change that may not work.
+    var warnings: [Warning] {
+        var found: [Warning] = []
+        if let avoids, !avoids.isEmpty {
+            found.append(.init(text: String(localized: "Goes around the disruption on \(avoids.joined(separator: ", "))"), good: true))
+        }
+        if let disrupted, !disrupted.isEmpty {
+            found.append(.init(text: String(localized: "Disrupted: part of \(disrupted.joined(separator: ", ")) isn't running"), severe: true))
+        } else if let c = worstConnection {
+            found.append(.init(text: c.percent.map {
+                c.level == "risky"
+                    ? String(localized: "Risky change: works about \($0)% of the time")
+                    : String(localized: "Tight change: works about \($0)% of the time")
+            } ?? String(localized: "Tight change: \(c.spare)")))
+        }
+        return found
+    }
+
+    struct Warning: Hashable {
+        let text: String
+        var good = false
+        var severe = false
+    }
 
     var minutes: Int { max(1, Int((summary.totalDuration / 60).rounded())) }
 
     var coordinates: [CLLocationCoordinate2D] { segments.flatMap(\.path) }
 
-    enum CodingKeys: String, CodingKey { case segments, summary }
+    enum CodingKeys: String, CodingKey { case segments, summary, avoids, disrupted }
 }
 
 struct TripPlanResponse: Decodable {
@@ -197,8 +337,15 @@ enum TripTime: Hashable {
     case now, leave(Date), arrive(Date)
 
     enum Kind: String, CaseIterable, Identifiable {
-        case now = "Leave now", leave = "Leave at", arrive = "Arrive by"
+        case now, leave, arrive
         var id: Self { self }
+        var name: String {
+            switch self {
+            case .now: String(localized: "Leave now")
+            case .leave: String(localized: "Leave at")
+            case .arrive: String(localized: "Arrive by")
+            }
+        }
     }
 
     var kind: Kind {

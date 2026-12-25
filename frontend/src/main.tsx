@@ -4,6 +4,9 @@ import "./index.css";
 import App from "./App";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { reportError } from "@/services/api";
+import { language } from "@/lib/i18n";
+
+document.documentElement.lang = language;
 
 if (import.meta.env.PROD) {
   const reported = new Set<string>();

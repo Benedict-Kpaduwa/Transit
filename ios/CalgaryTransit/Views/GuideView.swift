@@ -40,7 +40,7 @@ struct GuideView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle(model.guide.destination?.name ?? "Trip")
+        .navigationTitle(model.guide.destination?.name ?? String(localized: "Trip"))
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.warning, trigger: model.guide.advice?.urgency) { _, new in new == .now }
     }
@@ -66,7 +66,7 @@ struct AdviceCard: View {
                 Text(advice.headline).font(.title3.bold())
                 Text(advice.detail).font(.subheadline)
                 if advice.phase != .arrived, let at = advice.arriveAt {
-                    Text("Arrive \(at.cityTime)\(advice.realtime ? " · Live" : "")")
+                    Text(advice.realtime ? "Arrive \(at.cityTime) · Live" : "Arrive \(at.cityTime)")
                         .font(.caption)
                 }
             }

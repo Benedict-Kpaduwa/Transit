@@ -84,9 +84,41 @@ final class AccessibilityTests: XCTestCase {
         try audit("arrive by, light")
     }
 
+    func testParkAndRideAndBike() throws {
+        launch()
+        locate(51.1200, -114.2000)   // a drive from the nearest station
+        openSheet()
+        find("Work, Downtown").tap()
+        openSheet()
+        find("Park & ride").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Drive ' AND label CONTAINS 'minutes'"))
+            .firstMatch.waitForExistence(timeout: 30))
+        try audit("park and ride, light")
+        find("Bike").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cycle ' AND label CONTAINS 'minutes'"))
+            .firstMatch.waitForExistence(timeout: 30))
+        try audit("bike, light")
+    }
+
+    func testInFrench() throws {
+        launch(language: "fr")
+        openSheet()
+        XCTAssertTrue(app.staticTexts["Mon trajet quotidien"].waitForExistence(timeout: 10))
+        sleep(4)
+        try audit("home, French")
+        find("Downtown", contains: true).tap()
+        openSheet()
+        XCTAssertTrue(find("Commencer le trajet").waitForExistence(timeout: 20))
+        try audit("planner, French")
+        find("Commencer le trajet").tap()
+        XCTAssertTrue(find("Terminer le trajet").exists)
+        try audit("guide, French")
+        find("Terminer le trajet").tap()
+    }
+
     // MARK: Getting around
 
-    private func launch(textSize: String? = nil, near: Bool = true) {
+    private func launch(textSize: String? = nil, near: Bool = true, language: String = "en") {
         if !near { locate(51.1784, -115.5708) }   // Banff, so the whole city stays on the map
         // Two addresses and a commute between them, worked out afresh on launch.
         let saved = """
@@ -97,7 +129,8 @@ final class AccessibilityTests: XCTestCase {
         """
         let hex = Data(saved.utf8).map { String(format: "%02x", $0) }.joined()
         app = XCUIApplication()
-        app.launchArguments = ["-city", "calgary", "-saved", "<\(hex)>", "-trip", "none"]
+        app.launchArguments = ["-city", "calgary", "-saved", "<\(hex)>", "-trip", "none",
+                               "-AppleLanguages", "(\(language))"]
         // Left to the simulator otherwise, so the audit can try out other sizes itself.
         if let textSize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)"]
@@ -115,7 +148,12 @@ final class AccessibilityTests: XCTestCase {
 
     /// Pulls the sheet all the way up.
     private func openSheet() {
-        let grabber = app.buttons["Sheet Grabber"].firstMatch
+        // iOS names it in the app's language.
+        let grabber = app.buttons.matching(NSPredicate(format: "label IN {'Sheet Grabber', 'Poignée de feuille'}")).firstMatch
+        if !grabber.exists, app.textFields.firstMatch.exists {
+            app.textFields.firstMatch.swipeUp(velocity: .fast)
+            sleep(1)
+        }
         for _ in 0..<3 where grabber.exists && grabber.frame.minY > 150 {
             grabber.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.05)))
@@ -195,7 +233,7 @@ final class AccessibilityTests: XCTestCase {
     /// Findings that have been looked at and aren't faults in the app.
     private func isKnown(_ type: XCUIAccessibilityAuditType, _ element: XCUIElement) -> Bool {
         // Apple Maps' own link.
-        if element.label == "Legal" { return true }
+        if ["Legal", "Mentions légales"].contains(element.label) { return true }
         // Measured by resizing text under a scrolling list, which moves rows
         // away; plain rows with standard fonts are reported too. The largest
         // text size is a run of its own, to be judged from its screenshots.

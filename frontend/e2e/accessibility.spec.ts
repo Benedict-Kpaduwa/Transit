@@ -101,6 +101,37 @@ for (const colorScheme of ["light", "dark"] as const) {
       await check(page, "guidance");
     });
 
+    test("other ways to get there", async ({ page, city }) => {
+      const ride = city.trip.segments[1];
+      city.trip.disrupted = ["Red Line"];
+      ride.route_id = "201";
+      ride.alerts = [{ id: "9", title: "No trains", description: "Buses instead." }];
+      await page.goto(TRIP);
+      await expect(page.getByText(/part of Red Line isn't running/).first()).toBeVisible({ timeout: 30_000 });
+      await check(page, "disrupted trip");
+      await page.getByRole("button", { name: /11 min.*Direct/ }).first().click();
+      await page.getByRole("button", { name: "Find a way without Red Line" }).click();
+      await expect(page.getByRole("button", { name: /Without Red Line/ })).toBeVisible();
+      await check(page, "a route left out");
+      await page.getByRole("button", { name: /^Park & ride/ }).click();
+      await page.getByRole("button", { name: /17 min.*Direct/ }).click();
+      await expect(page.getByText(/Then 4 min to park/)).toBeVisible();
+      await check(page, "park and ride");
+    });
+
+    test("in French", async ({ page, isMobile }) => {
+      await page.addInitScript(() => localStorage.setItem("language", "fr"));
+      await page.goto("/");
+      await expect(page.getByText("Mon trajet quotidien").first()).toBeVisible({ timeout: 30_000 });
+      await check(page, "accueil");
+      if (isMobile) await fits(page);
+      await page.goto(TRIP);
+      await page.reload();
+      await expect(page.getByRole("button", { name: /11 min.*Direct/ }).first()).toBeVisible({ timeout: 30_000 });
+      await check(page, "trajets");
+      await fits(page);
+    });
+
     test("the map as a list", async ({ page, isMobile }) => {
       await showMap(page, isMobile);
       await page.getByRole("button", { name: "Map as a list" }).click();

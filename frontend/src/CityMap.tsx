@@ -19,6 +19,7 @@ import { MobileHome } from "@/components/mobile-home";
 import MapSearch from "@/components/map/map-search";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { Station, TrackLine } from "@/types";
+import { t } from "@/lib/i18n";
 
 const NO_STATIONS: Station[] = [];
 const NO_TRACKS: TrackLine[] = [];
@@ -77,8 +78,8 @@ const CityMap = () => {
     return (
       <SplashScreen
         steps={[
-          { label: "Loading station data", done: !!stations },
-          { label: "Fetching train lines", done: !!tracksQuery.data },
+          { label: t("Loading station data"), done: !!stations },
+          { label: t("Fetching train lines"), done: !!tracksQuery.data },
         ]}
       />
     );
@@ -113,7 +114,7 @@ const CityMap = () => {
               <button
                 onClick={() => { resetMap(); setMobileView("home"); }}
                 className="p-2.5 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors mr-1"
-                aria-label="Back to home"
+                aria-label={t("Back to home")}
               >
                 <ArrowLeft className="size-5 text-white" />
               </button>
@@ -121,20 +122,20 @@ const CityMap = () => {
                 <Navigation className="w-5 h-5 text-white" />
               </div>
               <div className="whitespace-nowrap">
-                <h1 ref={title} tabIndex={-1} className="text-sm font-black text-white leading-none">Map View</h1>
-                <p className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-0.5">Live Network</p>
+                <h1 ref={title} tabIndex={-1} className="text-sm font-black text-white leading-none">{t("Map View")}</h1>
+                <p className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-0.5">{t("Live Network")}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 max-[22.5rem]:hidden">
-              {/* As many as a phone has room for. */}
+            <div className="ml-3 flex h-7 min-w-0 flex-1 flex-wrap items-center justify-end gap-2 overflow-hidden max-[22.5rem]:hidden">
+              {/* As many as a phone has room for: one that doesn't fit wraps out of sight. */}
               {CITY.lines.slice(0, 2).map((line) => (
                 <div
                   key={line.name}
                   className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1"
                 >
                   <div className="size-2 rounded-full" style={{ backgroundColor: line.color }} />
-                  <span className="text-xs font-black uppercase text-zinc-300">{line.name}</span>
+                  <span className="text-xs font-black uppercase text-zinc-300">{t(line.name)}</span>
                 </div>
               ))}
             </div>
@@ -156,14 +157,14 @@ const CityMap = () => {
                     <div className="text-base lg:text-lg xl:text-2xl font-black text-white leading-none">
                       {stations?.length}
                     </div>
-                    <div className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-1">Stations</div>
+                    <div className="text-zinc-400 text-xs font-bold uppercase tracking-widest mt-1">{t("Stations")}</div>
                   </div>
                   <div className="h-6 xl:h-8 w-px bg-zinc-800"></div>
                   <div className="flex items-center gap-2 lg:gap-3 xl:gap-4">
                     {CITY.lines.map((line) => (
                       <div
                         key={line.name}
-                        title={line.label}
+                        title={t(line.label)}
                         className="flex items-center gap-1.5 xl:gap-2"
                       >
                         <div
@@ -187,7 +188,7 @@ const CityMap = () => {
                     className={`size-3.5 xl:size-4 text-blue-400 ${isRefreshing ? "animate-spin" : ""}`}
                   />
                   <span className="text-xs xl:text-sm font-black uppercase tracking-wider">
-                    Sync
+                    {t("Sync")}
                   </span>
                 </button>
               </div>

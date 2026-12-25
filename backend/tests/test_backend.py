@@ -412,20 +412,24 @@ def test_delay_is_recorded_once_a_stop_is_passed(store, noon, tmp_path, monkeypa
     # Six minutes late to B, then the feed drops B.
     before = update("T1", [("B", noon + 16 * 60), ("C", noon + 26 * 60)], noon + 900)
     after = update("T1", [("C", noon + 26 * 60)], noon + 1000)
-    assert recorder.observe(store, {"T1": before}, noon + 900) == {}
-    counts = recorder.observe(store, {"T1": after}, noon + 1000)
-    assert counts == {("201", "2026-12-28", 12): [1, 0, 1, 360]}
-    assert recorder.observe(store, {"T1": after}, noon + 1030) == {}
+    assert recorder.observe(store, {"T1": before}, noon + 900) == []
+    seen = recorder.observe(store, {"T1": after}, noon + 1000)
+    assert [(o.route, o.due.hour, o.delay) for o in seen] == [("201", 12, 360)]
+    assert recorder.observe(store, {"T1": after}, noon + 1030) == []
 
-    recorder.save(counts)
-    recorder.save(counts)
+    recorder.save(seen)
+    recorder.save(seen)
     assert recorder.summary(noon) == []  # too few to mean anything
     monkeypatch.setattr(reliability, "MIN_OBSERVATIONS", 2)
     (row,) = recorder.summary(noon, "201")
     assert row["observations"] == 2 and row["late_percent"] == 100
     assert row["average_delay_seconds"] == 360
+    midday, evening = (datetime.fromtimestamp(noon + h * 3600, gtfs_static.LOCAL_TZ) for h in (0, 8))
+    assert recorder.spread("201", midday, noon) == {6: 2}
+    assert recorder.spread("201", evening, noon) == {6: 2}  # all there is to go on
+    assert recorder.spread("9", midday, noon) is None
     recorder.prune(noon + 200 * 24 * 3600)
-    assert recorder.summary(noon) == []
+    assert recorder.summary(noon) == [] and recorder.spread("201", midday, noon) is None
 
 
 # ---- everything else -----------------------------------------------------
@@ -457,6 +461,6 @@ def test_train_alerts_reach_trips_on_that_line(store, noon, monkeypatch):
     journeys = schedule_planner.plan(store, ALPHA, GAMMA, depart=noon - 300)
     segments = trip_service.journey_segments(store, journeys[0], ALPHA, GAMMA)
     alert = {"id": "1", "title": "Delays", "description": "", "routes": ["201"], "stops": []}
-    route = asyncio.run(trip_service._finish_route("r", segments, "", [alert, {**alert, "routes": ["9"]}]))
+    route = asyncio.run(trip_service._finish_route("r", trip_service.Option(segments, ""), [alert, {**alert, "routes": ["9"]}]))
     (ride,) = [s for s in route["segments"] if s["type"] == "transit"]
     assert ride["route_short_name"] == "Red" and len(ride["alerts"]) == 1

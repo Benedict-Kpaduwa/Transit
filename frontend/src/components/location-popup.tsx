@@ -16,6 +16,7 @@ import { useState } from "react";
 import Popup from "@/components/map/map-popup";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { t } from "@/lib/i18n";
 
 interface LocationPopupProps {
   location: LocationFeature;
@@ -71,7 +72,7 @@ export function LocationPopup({
           {/* Close button */}
           <button
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t("Close")}
             className="absolute top-2.5 right-2.5 p-2 rounded-full bg-zinc-100 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-white transition-all"
           >
             <X className="w-4 h-4" />
@@ -139,8 +140,8 @@ export function LocationPopup({
                     ? "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10"
                     : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                 )}
-                title="Copy coordinates"
-                aria-label={copied ? "Coordinates copied" : "Copy coordinates"}
+                title={t("Copy coordinates")}
+                aria-label={copied ? t("Coordinates copied") : t("Copy coordinates")}
               >
                 {copied ? (
                   <Check className="w-3.5 h-3.5" />
@@ -151,8 +152,8 @@ export function LocationPopup({
               <button
                 onClick={openInGoogleMaps}
                 className="p-2 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
-                title="Open in Google Maps"
-                aria-label="Open in Google Maps, in a new tab"
+                title={t("Open in Google Maps")}
+                aria-label={t("Open in Google Maps, in a new tab")}
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
@@ -168,7 +169,7 @@ export function LocationPopup({
             size="lg"
           >
             <Navigation className="mr-2 size-4" />
-            Get directions
+            {t("Get directions")}
           </Button>
         </div>
       </div>

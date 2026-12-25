@@ -2,6 +2,7 @@ import RouteBadge from "@/components/shared/route-badge";
 import { useEffect, useState } from "react";
 import { formatClock } from "@/lib/format";
 import { stopKey, useTimetableStore, type SavedStop } from "@/stores/useSavedStore";
+import { t } from "@/lib/i18n";
 
 /** The next departures from the timetable saved on this device. */
 export default function OfflineTimes({ stop, limit }: { stop: SavedStop; limit: number }) {
@@ -16,7 +17,7 @@ export default function OfflineTimes({ stop, limit }: { stop: SavedStop; limit: 
   if (!next.length) {
     return (
       <p className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">
-        {table ? "The saved timetable has run out" : "No timetable saved for this stop yet"}
+        {table ? t("The saved timetable has run out") : t("No timetable saved for this stop yet")}
       </p>
     );
   }
@@ -34,7 +35,7 @@ export default function OfflineTimes({ stop, limit }: { stop: SavedStop; limit: 
           </li>
         );
       })}
-      <li className="px-2 text-xs text-zinc-600 dark:text-zinc-400">Saved timetable, no live times</li>
+      <li className="px-2 text-xs text-zinc-600 dark:text-zinc-400">{t("Saved timetable, no live times")}</li>
     </ul>
   );
 }

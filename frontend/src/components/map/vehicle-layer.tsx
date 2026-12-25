@@ -1,8 +1,9 @@
 import { inkOn } from "@/lib/ink";
 import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
-import { CITY } from "@/lib/city";
+import { RAIL } from "@/lib/city";
 import { vehicleAnimator } from "@/lib/vehicle-animator";
+import { t } from "@/lib/i18n";
 
 export interface MapVehicle {
   id: string;
@@ -172,9 +173,9 @@ export default function VehicleLayer({ map, vehicles, trackedTripId, onSelect }:
       root.classList.toggle("is-tracked", vehicle.tripId === trackedTripId);
       root.setAttribute(
         "aria-label",
-        `${vehicle.vehicleType === "Bus" ? "Bus" : CITY.rail} ${vehicle.label} to ${vehicle.headsign}`
+        `${vehicle.vehicleType === "Bus" ? t("Bus") : RAIL} ${t(vehicle.label)} ${t("to {place}", { place: vehicle.headsign })}`
       );
-      label.textContent = vehicle.label;
+      label.textContent = t(vehicle.label);
     }
     placeAll(map, current);
   }, [map, vehicles, trackedTripId, onSelect]);

@@ -95,6 +95,45 @@ export function plannedTrip(now: number): TripRoute {
   };
 }
 
+/** The same, reached by car or bike: drive to Alpha, park, then the train. */
+export function rideAndTrain(now: number, type: "drive" | "bike"): TripRoute {
+  const trip = plannedTrip(now);
+  const [walk, ...rest] = trip.segments;
+  const name = type === "drive" ? "Alpha park and ride" : "Alpha Station";
+  trip.id = `${type}-0`;
+  trip.segments = [
+    {
+      ...walk,
+      type,
+      instruction: type === "drive" ? `Drive to ${name}` : `Cycle to ${name}`,
+      to: { ...walk.to, name },
+      distance: 2500,
+      duration: 240,
+      parking_seconds: type === "drive" ? 240 : 120,
+      parking_fee: type === "drive" ? "some" : null,
+      departure_time: now + 60,
+      arrival_time: now + 300,
+    },
+    ...rest,
+  ];
+  trip.mode_chips = [{ type, minutes: 4 }, ...trip.mode_chips];
+  trip.summary = { ...trip.summary, depart_at: now + 60, total_duration: 1020 };
+  return trip;
+}
+
+/** The bus instead, for when the train isn't running. */
+export function busTrip(now: number): TripRoute {
+  const trip = plannedTrip(now);
+  trip.id = "bus-0";
+  Object.assign(trip.segments[1], {
+    vehicle_type: "Bus", route_short_name: "9", route_id: "9", line: null, color: "#22c55e",
+    trip_id: "B9", instruction: "Take Route 9 towards Gamma",
+  });
+  trip.mode_chips = [{ type: "bus", label: "9", color: "#22c55e", minutes: 9 }];
+  trip.summary = { ...trip.summary, transit_line: "Route 9", total_duration: 900 };
+  return trip;
+}
+
 export function liveTrip(route: TripRoute, now: number, delay = 0): LiveTrip {
   const ride = route.segments.find((s) => s.type === "transit")!;
   return {
@@ -171,6 +210,13 @@ export async function build(context: BrowserContext): Promise<City> {
         departs: now + 1380, arrives: now + 2880, scheduled: now + 1200, realtime: true,
       },
     ],
+  };
+
+  const planned = (query: URLSearchParams) => {
+    const access = query.get("access");
+    if (access === "car") return [rideAndTrain(now, "drive")];
+    if (access === "bike") return [rideAndTrain(now, "bike")];
+    return query.getAll("avoid").includes("201") ? [busTrip(now)] : [city.trip];
   };
 
   const answer = (url: URL): object | null => {
@@ -268,9 +314,13 @@ export async function build(context: BrowserContext): Promise<City> {
           alerts: [{ id: "9", title: "Delays", description: "Expect delays.", routes: ["201"] }],
         };
       case "/trip/plan":
-        return { success: true, source: "transit_api", routes: [city.trip] };
+        return { success: true, source: "transit_api", routes: planned(url.searchParams) };
       case "/directions/simple":
-        return { success: false, error: "No route found" };
+        if (url.searchParams.get("mode") !== "cycling") return { success: false, error: "No route found" };
+        return {
+          success: true, mode: "cycling", duration: 1500, distance: 6000, steps: [],
+          geometry: { type: "LineString", coordinates: [[START.lng, START.lat], PLACES.work] },
+        };
     }
     return null;
   };

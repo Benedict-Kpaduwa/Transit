@@ -36,9 +36,9 @@ struct CommuteSection: View {
         }
         ForEach(next.alerts) { alert in
             DisclosureGroup {
-                Text(alert.description ?? "No details given.").font(.subheadline)
+                Text(alert.description ?? String(localized: "No details given.")).font(.subheadline)
             } label: {
-                Label("\(alert.routes.first ?? "Alert"): \(alert.title)", systemImage: "exclamationmark.triangle.fill")
+                Label("\(alert.routes.first ?? String(localized: "Alert")): \(alert.title)", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.caution)
             }
         }
@@ -53,13 +53,13 @@ private struct CommuteCard: View {
 
     private var title: String {
         let day = (next?.journey?.leaveAt).map { model.city.dayName(of: $0) } ?? ""
-        return (next?.direction == .home ? "Home" : "To work") + (day.isEmpty ? "" : ", \(day)")
+        return (next?.direction == .home ? String(localized: "Home") : String(localized: "To work")) + (day.isEmpty ? "" : ", \(day)")
     }
 
     private var emptyText: String {
-        if !commute.isPossible { return "No useful bus or train for these places." }
-        if model.commute.failed { return "Couldn't check your commute. Trying again." }
-        return next == nil || next?.outdated == true ? "Checking…" : "Nothing is running for this trip."
+        if !commute.isPossible { return String(localized: "No useful bus or train for these places.") }
+        if model.commute.failed { return String(localized: "Couldn't check your commute. Trying again.") }
+        return next == nil || next?.outdated == true ? String(localized: "Checking…") : String(localized: "Nothing is running for this trip.")
     }
 
     var body: some View {
@@ -80,7 +80,7 @@ private struct CommuteCard: View {
                         Text(first.minutesLate >= 2 ? "\(first.minutesLate) min late" : "On time")
                             .font(.subheadline).foregroundStyle(first.minutesLate >= 2 ? Color.caution : .good)
                     }
-                    Text("Arrive \(journey.arriveAt.cityTime)\(journey.late ? ", later than you wanted" : "")")
+                    Text(journey.late ? "Arrive \(journey.arriveAt.cityTime), later than you wanted" : "Arrive \(journey.arriveAt.cityTime)")
                         .font(.subheadline).foregroundStyle(journey.late ? Color.danger : .quiet)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,9 +163,9 @@ struct CommuteSetup: View {
                         PlaceChoice(spot: spot)
                     } label: {
                         Reflow {
-                            Label(spot.rawValue, systemImage: spot.icon)
+                            Label(spot.name, systemImage: spot.icon)
                             Spacer(minLength: 0)
-                            Text(model.saved[spot]?.name ?? "Choose").foregroundStyle(.quiet)
+                            Text(model.saved[spot]?.name ?? String(localized: "Choose")).foregroundStyle(.quiet)
                         }
                     }
                 }
@@ -232,7 +232,7 @@ struct CommuteSetup: View {
         }
     }
 
-    private func time(_ label: String, _ clock: Binding<String>) -> some View {
+    private func time(_ label: LocalizedStringKey, _ clock: Binding<String>) -> some View {
         DatePicker(label, selection: Binding(
             get: { model.city.date(at: clock.wrappedValue, on: Date()) ?? Date() },
             set: { clock.wrappedValue = model.city.clock($0) }
@@ -240,7 +240,7 @@ struct CommuteSetup: View {
         .environment(\.timeZone, model.city.timeZone)
     }
 
-    private func choices(_ title: String, _ direction: Commute.Direction) -> some View {
+    private func choices(_ title: LocalizedStringKey, _ direction: Commute.Direction) -> some View {
         Section {
             if loading {
                 ProgressView("Working it out…")
@@ -339,7 +339,7 @@ private struct PlaceChoice: View {
     let spot: SavedStore.Spot
 
     var body: some View {
-        PlacePicker(title: spot.rawValue, allowCurrentLocation: false) { place in
+        PlacePicker(title: spot.name, allowCurrentLocation: false) { place in
             model.saved[spot] = place
             dismiss()
         }

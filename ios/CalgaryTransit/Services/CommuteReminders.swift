@@ -33,7 +33,7 @@ enum CommuteReminders {
                 if direction == .work, leg.leave > commute.workBy {
                     leave = calendar.date(byAdding: .day, value: -1, to: leave) ?? leave
                 }
-                var body = "\(leg.ride). Usual times: open the app to check."
+                var body = String(localized: "\(leg.ride). Usual times: open the app to check.")
                 if let next, next.direction == direction, let target = next.target,
                    calendar.isDate(target, inSameDayAs: day), !next.outdated {
                     // Nothing runs that day, a holiday perhaps.
@@ -46,17 +46,20 @@ enum CommuteReminders {
                 return Planned(
                     id: prefix(city) + "\(direction.rawValue):\(parts.year!)-\(parts.month!)-\(parts.day!)",
                     leave: leave, at: leave - Double(commute.leadMinutes * 60),
-                    title: "Leave \(direction == .work ? "for work" : "for home") by \(leave.cityTime)", body: body
+                    title: direction == .work
+                        ? String(localized: "Leave for work by \(leave.cityTime)")
+                        : String(localized: "Leave for home by \(leave.cityTime)"),
+                    body: body
                 )
             }
         }
     }
 
     private static func describe(_ journey: CommuteJourney, _ ride: CommuteRide, cancelled: CommuteRide?) -> String {
-        var text = "\(ride.name) at \(ride.departs.cityTime) from \(ride.from)."
-        if ride.realtime, ride.minutesLate >= 2 { text += " Running \(ride.minutesLate) min late." }
-        if let cancelled { text += " The \(cancelled.scheduled.cityTime) \(cancelled.name) is cancelled." }
-        if journey.late { text += " You'd arrive at \(journey.arriveAt.cityTime), later than you wanted." }
+        var text = String(localized: "\(ride.name) at \(ride.departs.cityTime) from \(ride.from).")
+        if ride.realtime, ride.minutesLate >= 2 { text += " " + String(localized: "Running \(ride.minutesLate) min late.") }
+        if let cancelled { text += " " + String(localized: "The \(cancelled.scheduled.cityTime) \(cancelled.name) is cancelled.") }
+        if journey.late { text += " " + String(localized: "You'd arrive at \(journey.arriveAt.cityTime), later than you wanted.") }
         return text
     }
 
@@ -92,10 +95,10 @@ enum CommuteReminders {
         guard UserDefaults.standard.string(forKey: key) != id else { return }
         UserDefaults.standard.set(id, forKey: key)
         let instead = next.journey.flatMap { journey in
-            journey.rides.first.map { "Leave by \(journey.leaveAt.cityTime) for the \($0.departs.cityTime) \($0.name)." }
+            journey.rides.first.map { String(localized: "Leave by \(journey.leaveAt.cityTime) for the \($0.departs.cityTime) \($0.name).") }
         }
-        Notifier.send("commute-cancelled", title: "The \(ride.scheduled.cityTime) \(ride.name) is cancelled",
-                      body: instead ?? "Nothing else is running for this trip.")
+        Notifier.send("commute-cancelled", title: String(localized: "The \(ride.scheduled.cityTime) \(ride.name) is cancelled"),
+                      body: instead ?? String(localized: "Nothing else is running for this trip."))
     }
 }
 

@@ -19,7 +19,11 @@ Departures and trip planning work in all of them. Where there is no live data, t
 
 - **Live map**: buses at their reported GPS positions and trains placed between stations, drawn as 3D models when you zoom in. Pick one to see its next stop and delay, or follow it with the camera.
 - **Departures**: live predictions for any station or bus stop, and for the stops nearest you. Trips with no prediction are labelled "Scheduled".
-- **Trip planner**: transit, driving and walking routes, leaving now, leaving at, or arriving by a given time. Shows walking directions, transfers, stops along the way, later departures, fares and service alerts.
+- **Trip planner**: transit, park and ride, cycling, driving and walking routes, leaving now, leaving at, or arriving by a given time. Shows walking directions, transfers, stops along the way, later departures, fares and service alerts.
+- **"Will I make it?"**: how often a change of vehicles works out, from how late both routes have run at that time of day, and when the next one leaves if it doesn't. Shown once there is enough history, 100 observations of a route.
+- **Around disruptions**: when part of a line isn't running, trips that go around it come first and the others are marked. A route with an alert can also be left out by hand.
+- **Park and ride, and bikes**: drive or cycle to a station and take the train from there, or cycle all the way. Only the way there is planned, not getting back to the car, and nobody publishes how full the lots are.
+- **English and French**, on the web, on the iPhone and in notifications. Stop names and most alerts stay in the language the city publishes them in.
 - **Trip guidance**: start a trip and it tells you when to leave, how far off your bus is and when to get off, using the live trip and your location. If you miss a connection it plans again.
 - **My commute**: when to leave for work and for home, on which days, as things are running now.
 - **Notifications** with the app closed: when it's time to leave, if that bus is then late or cancelled, and when something happens on a route you watch. Web and Android. The iPhone app sets its own reminders on the phone, so a delay that starts while it is closed can arrive late or not at all; the web app added to the Home Screen gets them in full.
@@ -69,7 +73,7 @@ Leave `VITE_API_BASE_URL` at `/api`: the dev server passes `/api/<city>/` on to 
 
 | File | Variable | Purpose |
 |---|---|---|
-| `backend/.env` | `MAPBOX_ACCESS_TOKEN` | Walking and driving directions, place search |
+| `backend/.env` | `MAPBOX_ACCESS_TOKEN` | Walking, cycling and driving directions, place search |
 | `backend/.env` | `TRANSIT_API_KEY` | Transit App trip planning (optional) |
 | `backend/.env` | `TRANSLINK_API_KEY` | Live Vancouver data, from [TransLink](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources) (optional) |
 | `backend/.env` | `STM_API_KEY` | Live Montréal data, from [STM](https://portail.developpeurs.stm.info/) (optional) |
@@ -78,6 +82,12 @@ Leave `VITE_API_BASE_URL` at `/api`: the dev server passes `/api/<city>/` on to 
 | `frontend/.env.local` | `VITE_API_BASE_URL` | Where the API is |
 | `backend/.env` | `DATA_DIR` | Where punctuality history and notification subscriptions are kept (default `backend/data`) |
 | `backend/.env` | `SITE_URL` | Your site's address, which browsers' push services require. Change it if you run a copy |
+
+## Words and languages
+
+The English sentence is the key. Write `t("Leave by {time}", { time })` on the web and `tr("Leave by {time}", time=...)` on the server, always as a whole sentence, then add the French to `frontend/src/lib/i18n/fr.ts` or `backend/services/language.py`. `pnpm test` fails if text on a screen skips this or a sentence has no translation. The iPhone app uses Xcode's string catalogs. To add a language, add a list beside each French one and its code to the two `LANGUAGES`.
+
+The French was written for this app and hasn't been reviewed by a professional translator.
 
 ## Checks
 
@@ -109,6 +119,11 @@ backend/
   services/client_errors.py        crash reports from the web app
   services/trip_service.py         trip planning (Transit App API)
   services/schedule_planner.py     fallback planner using the schedule
+  services/connections.py          how likely a change of vehicles is to work
+  services/disruptions.py          which alerts mean a line is down, and where
+  services/park_ride.py            driving or cycling to a station
+  services/language.py             the server's words, in French
+  park_and_ride.json               car parks, from scripts/park_and_ride.py
   services/network.py              stations, tracks, stops, route shapes
   services/mapbox.py               street directions and place search
 frontend/src/
@@ -116,6 +131,7 @@ frontend/src/
   lib/map/                         map layers and the 3D vehicle layer
   lib/vehicle-animator.ts          smooth movement between position reports
   lib/city.ts                      the city on screen
+  lib/i18n/                        the web app's words, in French
   lib/guidance.ts                  what a rider should do next (also in Swift, for iOS)
   hooks/useTripPlanner.ts          trip planner state
   lib/push.ts                      turning notifications on and off
@@ -129,7 +145,7 @@ deploy/                            production compose file and scripts
 
 ## API
 
-In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. Plain `/api/` is Calgary, for older apps, and `GET /api/cities` lists what is running.
+In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. Plain `/api/` is Calgary, for older apps, and `GET /api/cities` lists what is running. Add `lang=fr` to any of them for French.
 
 | Endpoint | Returns |
 |---|---|
@@ -138,7 +154,7 @@ In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. 
 | `GET /arrivals/nearby?lat=&lng=` | Departures from the closest stops |
 | `GET /arrivals/station/{name}`, `/arrivals/{stop_id}` | Departures from one place |
 | `GET /alerts` | Service alerts |
-| `GET /trip/plan?origin_lng=&origin_lat=&dest_lng=&dest_lat=` | Transit routes; add `leave_time` or `arrive_by` (Unix seconds) |
+| `GET /trip/plan?origin_lng=&origin_lat=&dest_lng=&dest_lat=` | Transit routes; add `leave_time` or `arrive_by` (Unix seconds), `access=car` or `bike`, and `avoid=` for each route to go without |
 | `GET /trips/{trip_id}/live?near=` | One trip's times at every stop, as it is running now |
 | `GET /timetable?stop_id=` or `?station=` | Scheduled departures for the next `days` (1 to 3) |
 | `GET /reliability?route=` | How often each route is on time |
@@ -147,7 +163,7 @@ In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. 
 | `POST /commute/next` | When to leave for the next trip of a commute |
 | `GET /push/key`, `POST /push/subscribe`, `/push/unsubscribe` | Notifications |
 | `POST /client-errors` | Records a browser crash |
-| `GET /directions/simple` | Walking or driving route |
+| `GET /directions/simple` | Walking, cycling or driving route |
 | `GET /geocode?q=` | Stations, stops, addresses and places |
 | `GET /lrt/stations`, `/lrt/stations/sorted`, `/lrt/tracks` | Train network (GeoJSON) |
 | `GET /stops`, `/stops/nearby`, `/routes/{route}/shape` | Bus stops and route shapes |
@@ -164,7 +180,9 @@ Pushing to `master` deploys to AWS EC2. See [DEPLOY.md](DEPLOY.md).
 
 ## Data
 
-Schedules and live feeds are the open data of [Calgary](https://data.calgary.ca/), [Edmonton](https://data.edmonton.ca/), [Toronto](https://open.toronto.ca/), [TransLink](https://www.translink.ca/), [STM](https://www.stm.info/) and [OC Transpo](https://www.octranspo.com/), each under its own licence. This app isn't affiliated with any of them. Maps, directions and search come from [Mapbox](https://www.mapbox.com/). Trip planning uses the [Transit App API](https://transitapp.com/apis).
+Schedules and live feeds are the open data of [Calgary](https://data.calgary.ca/), [Edmonton](https://data.edmonton.ca/), [Toronto](https://open.toronto.ca/), [TransLink](https://www.translink.ca/), [STM](https://www.stm.info/) and [OC Transpo](https://www.octranspo.com/), each under its own licence. This app isn't affiliated with any of them. Maps, directions and search come from [Mapbox](https://www.mapbox.com/). Trip planning uses the [Transit App API](https://transitapp.com/apis). Park and ride lots are © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database Licence; run `scripts/park_and_ride.py` to fetch them again.
+
+Alberta and British Columbia stopped changing their clocks in 2026. Phones and browsers that haven't been updated since don't know, so `fixed_clock` in `cities.json` tells the apps.
 
 ## Authors
 

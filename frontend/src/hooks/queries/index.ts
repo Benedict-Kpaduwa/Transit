@@ -1,7 +1,7 @@
 import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import * as api from "@/services/api";
 import type { TrackPath } from "@/lib/track-path";
-import type { Coords, TripTime } from "@/services/api";
+import type { Coords, TripChoices, TripTime } from "@/services/api";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -138,12 +138,14 @@ export const useGeocode = (query: string, enabled: boolean) => {
 export const useTripPlan = (
   origin: Coords | null,
   destination: Coords | null,
-  time: TripTime
+  time: TripTime,
+  choices: TripChoices = {},
+  wanted = true
 ) =>
   useQuery({
-    queryKey: ["trip-plan", origin, destination, time],
-    queryFn: () => api.planTrip(origin!, destination!, time),
-    enabled: !!origin && !!destination,
+    queryKey: ["trip-plan", origin, destination, time, choices],
+    queryFn: () => api.planTrip(origin!, destination!, time, choices),
+    enabled: wanted && !!origin && !!destination,
     staleTime: 2 * MINUTE,
     retry: 1,
   });
@@ -151,12 +153,13 @@ export const useTripPlan = (
 export const useDirections = (
   origin: Coords | null,
   destination: Coords | null,
-  mode: "driving" | "walking"
+  mode: "driving" | "walking" | "cycling",
+  wanted = true
 ) =>
   useQuery({
     queryKey: ["directions", mode, origin, destination],
     queryFn: () => api.getDirections(origin!, destination!, mode),
-    enabled: !!origin && !!destination,
+    enabled: wanted && !!origin && !!destination,
     staleTime: 5 * MINUTE,
     retry: 1,
   });

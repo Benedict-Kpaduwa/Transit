@@ -7,8 +7,8 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badURL: "Invalid request."
-        case .http(let code): "The transit service returned an error (\(code))."
+        case .badURL: String(localized: "Invalid request.")
+        case .http(let code): String(localized: "The transit service returned an error (\(code)).")
         }
     }
 }
@@ -38,13 +38,15 @@ struct APIClient {
 
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], from base: String? = nil) async throws -> T {
         guard var comps = URLComponents(string: (base ?? baseURL) + path) else { throw APIError.badURL }
-        if !query.isEmpty { comps.queryItems = query }
+        comps.queryItems = query + [item("lang", City.language)]
         guard let url = comps.url else { throw APIError.badURL }
         return try await send(URLRequest(url: url))
     }
 
     private func post<T: Decodable>(_ path: String, _ body: some Encodable) async throws -> T {
-        guard let url = URL(string: baseURL + path) else { throw APIError.badURL }
+        guard var comps = URLComponents(string: baseURL + path) else { throw APIError.badURL }
+        comps.queryItems = [item("lang", City.language)]
+        guard let url = comps.url else { throw APIError.badURL }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -128,18 +130,26 @@ struct APIClient {
     // MARK: Trip planning
 
     func planTrip(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, stepFree: Bool,
-                  when: TripTime = .now) async throws -> TripPlanResponse {
+                  when: TripTime = .now, access: String = "walk", avoid: [String] = []) async throws -> TripPlanResponse {
         var query = [
             item("origin_lng", from.longitude), item("origin_lat", from.latitude),
             item("dest_lng", to.longitude), item("dest_lat", to.latitude),
-            item("accessibility", stepFree ? "strict" : "none"),
-        ]
+            item("accessibility", stepFree ? "strict" : "none"), item("access", access),
+        ] + avoid.map { item("avoid", $0) }
         switch when {
         case .now: break
         case .leave(let at): query.append(item("leave_time", Int(at.timeIntervalSince1970)))
         case .arrive(let by): query.append(item("arrive_by", Int(by.timeIntervalSince1970)))
         }
         return try await get("/trip/plan", query: query)
+    }
+
+    /// Cycling the whole way. Nil when there's no route.
+    func cycling(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> Directions? {
+        try? await get("/directions/simple", query: [
+            item("origin_lng", from.longitude), item("origin_lat", from.latitude),
+            item("dest_lng", to.longitude), item("dest_lat", to.latitude), item("mode", "cycling"),
+        ])
     }
 
     // MARK: Commute
