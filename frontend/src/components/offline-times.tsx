@@ -1,3 +1,4 @@
+import RouteBadge from "@/components/shared/route-badge";
 import { useEffect, useState } from "react";
 import { formatClock } from "@/lib/format";
 import { stopKey, useTimetableStore, type SavedStop } from "@/stores/useSavedStore";
@@ -25,18 +26,15 @@ export default function OfflineTimes({ stop, limit }: { stop: SavedStop; limit: 
         const service = table.services[index];
         return (
           <li key={`${at}-${index}`} className="flex items-center gap-2 px-2 py-1 text-xs">
-            <span
-              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold text-white"
-              style={{ backgroundColor: service.color }}
-            >
+            <RouteBadge color={service.color}>
               {service.line ?? service.route_short_name}
-            </span>
+            </RouteBadge>
             <span className="min-w-0 flex-1 truncate">{service.headsign}</span>
             <span className="tabular-nums">{formatClock(at)}</span>
           </li>
         );
       })}
-      <li className="px-2 text-[10px] text-zinc-600 dark:text-zinc-400">Saved timetable, no live times</li>
+      <li className="px-2 text-xs text-zinc-600 dark:text-zinc-400">Saved timetable, no live times</li>
     </ul>
   );
 }

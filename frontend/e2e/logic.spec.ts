@@ -7,6 +7,7 @@ import {
   type Situation,
 } from "../src/lib/guidance";
 import { cityOfLink, fromCityTime, toCityTime } from "../src/lib/city";
+import { inkOn, luminance } from "../src/lib/ink";
 import { readHash, writeHash } from "../src/lib/share-link";
 import { sunPosition } from "../src/lib/sun";
 import { TrackPath } from "../src/lib/track-path";
@@ -151,4 +152,15 @@ test("a link says which city it is about", () => {
   // From before there were others.
   expect(cityOfLink("#stop=1234")).toBe("calgary");
   expect(cityOfLink("")).toBeNull();
+});
+
+test("lettering can be read on any route's colour", () => {
+  const steps = ["00", "33", "66", "99", "cc", "ff"];
+  for (const r of steps) for (const g of steps) for (const b of steps) {
+    const color = `#${r}${g}${b}`;
+    const [dark, light] = [luminance(color), luminance(inkOn(color))].sort((x, y) => x - y);
+    expect((light + 0.05) / (dark + 0.05), color).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(inkOn("#22c55e")).toBe("#000000");
+  expect(inkOn("#DC143C")).toBe("#ffffff");
 });

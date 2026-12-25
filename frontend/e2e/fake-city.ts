@@ -178,7 +178,16 @@ export async function build(context: BrowserContext): Promise<City> {
     if (path.startsWith("/arrivals/station/")) {
       return { arrivals: [arrival("A", "Alpha", 3), arrival("A", "Alpha", 14)] };
     }
-    if (path === "/arrivals/nearby") return { stops: [] };
+    if (path === "/arrivals/nearby") {
+      return {
+        stops: [
+          {
+            stop: { stop_id: "A", stop_name: "Alpha Station", distance_meters: 170 },
+            arrivals: [arrival("A", "Alpha", 3)],
+          },
+        ],
+      };
+    }
     if (path.startsWith("/arrivals/")) {
       return {
         stop: {
@@ -214,7 +223,11 @@ export async function build(context: BrowserContext): Promise<City> {
       case "/shapes/S1":
         return { coordinates: [PLACES.alpha, PLACES.gamma], distances: [0, 2226] };
       case "/stops":
-        return collection([]);
+        return collection([
+          point(at(51.05), {
+            stop_id: "S", stop_name: "Centre St @ 16 Av", stop_code: "1234", routes: ["9"],
+          }),
+        ]);
       case "/vehicles/ctrains":
         return { vehicles: [vehicle("t1", false, PLACES.beta)] };
       case "/vehicles/buses":

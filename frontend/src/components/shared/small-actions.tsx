@@ -5,7 +5,7 @@ import { enablePush } from "@/lib/push";
 import { cn } from "@/lib/utils";
 import { useIsSaved, useSavedStore, type SavedRoute, type SavedStop } from "@/stores/useSavedStore";
 
-const BUTTON = "rounded-full p-2 text-current opacity-80 hover:bg-black/20 hover:opacity-100";
+const BUTTON = "rounded-full p-2 text-current opacity-80 hover:bg-current/15 hover:opacity-100";
 
 /** The phone's own share sheet where there is one, the clipboard elsewhere. */
 export function ShareButton({

@@ -82,6 +82,7 @@ export function Sidebar({ children, className }: React.ComponentProps<"div">) {
 
   return (
     <aside
+      aria-label="Search and departures"
       data-state={state}
       className={cn(
         "group sticky top-0 z-20 hidden h-dvh transition-[width] duration-300 ease-in-out md:block shrink-0",
@@ -150,6 +151,7 @@ export function SidebarTrigger({ className }: { className?: string }) {
         className
       )}
       onClick={toggleSidebar}
+      aria-expanded={state === "expanded"}
     >
       <PanelLeftIcon
         className={cn(
@@ -157,7 +159,7 @@ export function SidebarTrigger({ className }: { className?: string }) {
           state === "collapsed" && "rotate-180 text-sidebar-primary"
         )}
       />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">Sidebar</span>
     </Button>
   );
 }

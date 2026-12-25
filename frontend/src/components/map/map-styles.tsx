@@ -16,7 +16,7 @@ export default function MapStyles() {
   const other = resolvedTheme === "dark" ? "light" : "dark";
 
   return (
-    <aside className="absolute bottom-8 left-4 z-10 flex items-center gap-2">
+    <div className="absolute bottom-8 short:bottom-6 left-4 z-10 flex items-center gap-2">
       <div
         role="group"
         aria-label="Map style"
@@ -49,6 +49,6 @@ export default function MapStyles() {
           <Moon className="size-4 text-blue-400" />
         )}
       </button>
-    </aside>
+    </div>
   );
 }

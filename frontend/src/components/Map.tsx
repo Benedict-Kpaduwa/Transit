@@ -1,3 +1,4 @@
+import MapList from "@/components/map/map-list";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -34,7 +35,6 @@ import type { BusStop, LngLat, Station, TrackLine } from "@/types";
 const CAMERA = {
   speed: MAP_CONSTANTS.CAMERA.SPEED,
   curve: MAP_CONSTANTS.CAMERA.CURVE,
-  essential: true,
 } as const;
 
 const HOME_VIEW = {
@@ -61,6 +61,7 @@ function boundsOf(lines: LngLat[][]): mapboxgl.LngLatBounds {
 /** Padding that keeps a route clear of the panels, within what fits. */
 function routePadding(map: mapboxgl.Map, isMobile: boolean) {
   const { clientWidth: width, clientHeight: height } = map.getContainer();
+  if (height < 400) return { top: 16, bottom: 16, left: 16, right: 16 }; // the panel covers it
   return isMobile
     ? { top: 90, bottom: Math.min(height * 0.58, height - 200), left: 40, right: 40 }
     : { top: 170, bottom: 100, left: 60, right: Math.min(480, width * 0.5) };
@@ -69,6 +70,7 @@ function routePadding(map: mapboxgl.Map, isMobile: boolean) {
 function pin(className: string, html = ""): HTMLElement {
   const el = document.createElement("div");
   el.className = className;
+  el.ariaHidden = "true"; // the panels say the same in words
   el.innerHTML = html;
   return el;
 }
@@ -98,6 +100,7 @@ export default function Map({ stations, tracks }: MapProps) {
     userLocation,
     getDirectionsTo,
     setMapInstance,
+    setPlannerOpen,
   } = useMapStore();
 
   const { vehicles, trains, buses } = useMapVehicles();
@@ -105,6 +108,7 @@ export default function Map({ stations, tracks }: MapProps) {
   const location = useUserLocation();
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [routeShape, setRouteShape] = useState<RouteShape | null>(null);
+  const [routeError, setRouteError] = useState(false);
   const [plannedSegments, setPlannedSegments] = useState<TripSegment[] | null>(null);
 
   /* ---- the map itself -------------------------------------------- */
@@ -219,6 +223,11 @@ export default function Map({ stations, tracks }: MapProps) {
     setSelectedStop(null);
     setSelectedVehicleId(id);
   }, [setSelectedStop]);
+  // A phone has room for one panel: whatever was asked for last.
+  const chosen = selectedStation?.name ?? selectedStop?.id ?? selectedVehicleId;
+  useEffect(() => {
+    if (chosen && isMobile) setPlannerOpen(false);
+  }, [chosen, isMobile, setPlannerOpen]);
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
 
   /* ---- stations ----------------------------------------------------- */
@@ -230,6 +239,8 @@ export default function Map({ stations, tracks }: MapProps) {
       root.type = "button";
       root.className = "station-marker no-press";
       root.setAttribute("aria-label", station.name);
+      root.setAttribute("role", "button"); // or Mapbox calls it an image
+      root.tabIndex = -1; // MapList is the keyboard's way to them
       root.title = station.name;
       const dot = document.createElement("span");
       // Half and half where two lines meet.
@@ -242,7 +253,17 @@ export default function Map({ stations, tracks }: MapProps) {
       });
       return new mapboxgl.Marker({ element: root }).setLngLat(station.coords).addTo(map);
     });
-    return () => markers.forEach((m) => m.remove());
+    // A screen reader stepping to one out of sight would drag the page to it.
+    const hideDistant = () => {
+      const bounds = map.getBounds();
+      markers.forEach((m) => (m.getElement().inert = !bounds?.contains(m.getLngLat())));
+    };
+    hideDistant();
+    map.on("moveend", hideDistant);
+    return () => {
+      map.off("moveend", hideDistant);
+      markers.forEach((m) => m.remove());
+    };
   }, [map, stations, setSelectedStation]);
 
   useEffect(() => {
@@ -340,6 +361,7 @@ export default function Map({ stations, tracks }: MapProps) {
 
   const viewRoute = useCallback(
     async (route: string) => {
+      setRouteError(false);
       try {
         const shape = await getRouteShape(route);
         setRouteShape(shape);
@@ -348,14 +370,16 @@ export default function Map({ stations, tracks }: MapProps) {
         const lines = (
           geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates
         ) as LngLat[][];
-        map?.fitBounds(boundsOf(lines), { padding: 80, pitch: 0, duration: 1000 });
+        map?.fitBounds(boundsOf(lines), { padding: Math.min(80, map.getContainer().clientHeight / 5), pitch: 0, duration: 1000 });
       } catch (error) {
         console.error("Couldn't load the route", error);
+        setRouteError(true);
       }
     },
     [map, setTrackedVehicle]
   );
 
+  const problem = location.error ?? (routeError ? "Couldn't load that route" : null);
   const resetView = useCallback(() => map?.flyTo(HOME_VIEW), [map]);
 
   return (
@@ -428,7 +452,15 @@ export default function Map({ stations, tracks }: MapProps) {
                   map.flyTo({ center: found, zoom: 15, pitch: 60, ...CAMERA })
                 )
               }
-            />
+            >
+              <MapList
+                map={map}
+                stations={stations}
+                vehicles={vehicles}
+                onSelectVehicle={selectVehicle}
+                className="rounded-2xl border border-zinc-800 bg-zinc-900/95 p-2.5 text-zinc-300 backdrop-blur-sm hover:bg-zinc-800 xl:p-3"
+              />
+            </MapControls>
           </>
         )}
 
@@ -437,14 +469,15 @@ export default function Map({ stations, tracks }: MapProps) {
         {routeShape && (
           <button
             onClick={() => setRouteShape(null)}
-            className="absolute bottom-24 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-zinc-700 bg-zinc-900/95 px-4 py-2 text-xs font-semibold text-white shadow-lg"
+            className="absolute bottom-24 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 w-max max-w-[calc(100vw-2rem)] rounded-full border border-zinc-700 bg-zinc-900/95 px-4 py-2 text-xs font-semibold text-white shadow-lg"
           >
             <span
               className="size-2.5 rounded-full"
               style={{ backgroundColor: routeShape.properties.color }}
             />
             {routeShape.properties.route_long_name || routeShape.properties.route_short_name}
-            <X className="size-3.5 text-zinc-400" aria-label="Hide route" />
+            <X className="size-3.5 text-zinc-400" />
+            <span className="sr-only">Hide route</span>
           </button>
         )}
 
@@ -461,13 +494,20 @@ export default function Map({ stations, tracks }: MapProps) {
           />
         )}
 
-        {location.error && (
+        {problem && (
           <div
             role="alert"
-            className="absolute left-1/2 top-24 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-xl bg-red-600/95 px-4 py-2 text-sm font-medium text-white shadow-lg md:top-16"
+            className="absolute left-1/2 top-24 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-red-700 w-max max-w-[calc(100vw-2rem)] px-4 py-2 text-sm font-medium text-white shadow-lg md:top-16"
           >
-            {location.error}
-            <button onClick={location.clearError} aria-label="Dismiss">
+            {problem}
+            <button
+              onClick={() => {
+                location.clearError();
+                setRouteError(false);
+              }}
+              aria-label="Dismiss"
+              className="-m-1 rounded-full p-1.5"
+            >
               <X className="size-4" />
             </button>
           </div>

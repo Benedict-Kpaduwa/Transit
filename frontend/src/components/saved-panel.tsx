@@ -1,10 +1,11 @@
+import Loading from "@/components/shared/loading";
+import RouteBadge from "@/components/shared/route-badge";
 import { useState } from "react";
 import {
   AlertTriangle,
   Briefcase,
   Bus,
   Home,
-  Loader2,
   Pencil,
   Train,
   WifiOff,
@@ -29,7 +30,7 @@ function StopDepartures({ stop }: { stop: SavedStop }) {
   const { data, isLoading, isError } = stop.kind === "station" ? station : single;
   const trackArrival = useMapStore((s) => s.trackArrival);
   if (isError && !data) return <OfflineTimes stop={stop} limit={3} />;
-  if (isLoading) return <Loader2 className="mx-2 my-1 size-3.5 animate-spin text-zinc-600 dark:text-zinc-400" />;
+  if (isLoading) return <Loading label="Loading departures" className="mx-2 my-1" />;
   if (!data?.length) {
     return <p className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">No departures in the next 3 hours</p>;
   }
@@ -57,19 +58,20 @@ export default function SavedPanel() {
       {editing ? (
         <PlaceEditor slot={editing} onDone={() => setEditing(null)} />
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 narrow:grid-cols-1">
           {SLOTS.map(({ slot, label, icon: Icon }) => {
             const place = places[slot];
             return (
               <div key={slot} className="flex rounded-xl bg-zinc-500/10">
                 <button
+                  data-opens={place ? undefined : `place-${slot}`}
                   onClick={() => (place ? getDirectionsTo(place) : setEditing(slot))}
                   className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2.5 text-left hover:bg-zinc-500/10"
                 >
                   <Icon className="size-4 shrink-0 text-blue-500" />
                   <span className="min-w-0">
                     <span className="block text-sm font-medium">{label}</span>
-                    <span className="block truncate text-[11px] text-zinc-600 dark:text-zinc-400">
+                    <span className="line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400">
                       {place?.name ?? "Set address"}
                     </span>
                   </span>
@@ -77,7 +79,8 @@ export default function SavedPanel() {
                 {place && (
                   <button
                     onClick={() => setEditing(slot)}
-                    className="px-2 text-zinc-600 dark:text-zinc-400"
+                    data-opens={`place-${slot}`}
+                    className="px-2.5 text-zinc-600 dark:text-zinc-400"
                     aria-label={`Change ${slot}`}
                   >
                     <Pencil className="size-3" />
@@ -105,7 +108,7 @@ export default function SavedPanel() {
             </button>
             <button
               onClick={() => toggleStop(stop)}
-              className="p-2 text-zinc-600 dark:text-zinc-400 hover:text-red-500"
+              className="p-2.5 text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400"
               aria-label={`Remove ${stop.name} from saved`}
             >
               <X className="size-3" />
@@ -127,14 +130,9 @@ export default function SavedPanel() {
             const affecting = alerts?.filter((a) => a.routes.includes(r.route)) ?? [];
             return (
               <li key={r.route} className="flex items-center gap-2 px-2 text-xs">
-                <span
-                  className="rounded px-1.5 py-0.5 font-bold text-white"
-                  style={{ backgroundColor: r.color }}
-                >
-                  {r.label}
-                </span>
+                <RouteBadge color={r.color}>{r.label}</RouteBadge>
                 {affecting.length ? (
-                  <span className="flex min-w-0 flex-1 items-center gap-1 text-amber-600 dark:text-amber-400">
+                  <span className="flex min-w-0 flex-1 items-center gap-1 text-amber-700 dark:text-amber-400">
                     <AlertTriangle className="size-3.5 shrink-0" />
                     <span className="truncate">{affecting.map((a) => a.title).join(", ")}</span>
                   </span>
@@ -145,7 +143,7 @@ export default function SavedPanel() {
                 )}
                 <button
                   onClick={() => toggleRoute(r)}
-                  className="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-red-500"
+                  className="p-2.5 text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400"
                   aria-label={`Stop alerts for ${r.label}`}
                 >
                   <X className="size-3" />

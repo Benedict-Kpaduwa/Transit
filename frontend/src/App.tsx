@@ -22,6 +22,13 @@ const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <AppShell variant="sidebar">
+        <button
+          type="button"
+          onClick={() => document.querySelector<HTMLElement>(".mapboxgl-canvas")?.focus()}
+          className="sr-only z-[70] rounded-lg bg-white px-4 py-2 font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4 max-md:hidden"
+        >
+          Skip to the map
+        </button>
         <AppSidebar />
         <AppContent variant="sidebar">
           <CityMap />

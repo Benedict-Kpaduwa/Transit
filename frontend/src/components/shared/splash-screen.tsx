@@ -24,7 +24,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
   const statusText = current ? `${current.label}…` : "Almost ready…";
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0a0a0f] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-[#0a0a0f] py-6">
       {/* Static depth: a faint fixed grid + soft glows. No motion — a
           full-viewport moving background is a vestibular trigger. */}
       <div
@@ -41,7 +41,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-red-500/15 rounded-full blur-[120px]" />
 
       {/* Main content */}
-      <div className="relative z-10 flex flex-col items-center max-w-lg px-8 text-center">
+      <div className="relative z-10 m-auto flex flex-col items-center max-w-lg px-8 text-center">
         <div className="relative mb-10">
           {/* Outer ring — a single slow rotation reads as "working" without
               strobing; it stops entirely under reduced-motion (see index.css). */}
@@ -78,7 +78,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
             {CITY.name} Transit
           </span>
         </h1>
-        <p className="text-zinc-500 text-sm font-medium tracking-widest uppercase mb-8">
+        <p className="text-zinc-400 text-sm font-medium tracking-widest uppercase mb-8">
           Real-Time Tracker
         </p>
 
@@ -87,6 +87,7 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
           <div
             className="h-1.5 bg-zinc-800 rounded-full overflow-hidden"
             role="progressbar"
+            aria-label={`Loading ${CITY.name} Transit`}
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -102,27 +103,27 @@ const SplashScreen = ({ steps = DEFAULT_STEPS }: SplashScreenProps) => {
         {/* Feature indicators */}
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-4">
           {CITY.lines.map((line) => (
-            <div key={line.name} className="flex items-center gap-2 text-zinc-500">
+            <div key={line.name} className="flex items-center gap-2 text-zinc-400">
               <div className="size-2.5 rounded-full" style={{ backgroundColor: line.color }} />
               <span className="text-xs font-medium">{line.label}</span>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center justify-center gap-8 mt-10 text-zinc-600">
+        <div className="flex items-center justify-center gap-8 mt-10 text-zinc-400">
           <div className="flex flex-col items-center gap-1">
             <MapPin className="w-4 h-4" />
-            <span className="text-[11px] uppercase tracking-wider">{CITY.rail}</span>
+            <span className="text-xs uppercase tracking-wider">{CITY.rail}</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">
             <Train className="w-4 h-4" />
-            <span className="text-[11px] uppercase tracking-wider">{CITY.lines.length} Lines</span>
+            <span className="text-xs uppercase tracking-wider">{CITY.lines.length} Lines</span>
           </div>
           <div className="w-px h-6 bg-zinc-800" />
           <div className="flex flex-col items-center gap-1">
             <Wifi className="w-4 h-4" />
-            <span className="text-[11px] uppercase tracking-wider">Live Data</span>
+            <span className="text-xs uppercase tracking-wider">Live Data</span>
           </div>
         </div>
       </div>

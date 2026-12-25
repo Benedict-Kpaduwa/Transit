@@ -14,6 +14,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 
+const CONTROL = "rounded-2xl border p-2.5 backdrop-blur-sm transition-all xl:p-3";
+const IDLE = "border-zinc-800 bg-zinc-900/95 text-zinc-300 hover:bg-zinc-800";
+
+/** On or off, the label says what pressing it does: "Show live trains". */
 function ControlButton({
   icon: Icon,
   label,
@@ -34,13 +38,13 @@ function ControlButton({
       onClick={onClick}
       disabled={busy}
       aria-label={label}
-      aria-pressed={active}
+      aria-busy={busy}
       title={label}
       className={cn(
-        "rounded-2xl border p-2.5 backdrop-blur-sm transition-all xl:p-3",
+        CONTROL,
         active
           ? activeClass
-          : "border-zinc-800 bg-zinc-900/95 text-zinc-300 hover:bg-zinc-800"
+          : IDLE
       )}
     >
       {busy ? <Loader2 className="size-5 animate-spin" /> : <Icon className="size-5" />}
@@ -53,7 +57,10 @@ export default function MapControls({
   onReset,
   onLocate,
   isLocating,
+  children,
 }: {
+  /** More buttons for the top of the column. */
+  children?: React.ReactNode;
   onReset: () => void;
   onLocate: () => void;
   isLocating: boolean;
@@ -64,7 +71,8 @@ export default function MapControls({
 
   return (
     <>
-      <div className="absolute right-4 top-4 z-10 flex flex-col gap-1.5 xl:gap-2">
+      <div className="absolute right-4 top-4 z-10 flex flex-col gap-1.5 xl:gap-2 short:top-20 short:flex-row">
+        {children}
         <ControlButton icon={Home} label="Reset map view" onClick={onReset} />
         <ControlButton
           icon={LocateFixed}
@@ -107,7 +115,7 @@ export default function MapControls({
           </>
         )}
       </div>
-      <div className="absolute bottom-8 right-4 z-10 flex flex-col gap-1.5">
+      <div className="absolute bottom-8 right-4 z-10 flex flex-col gap-1.5 short:bottom-6 short:flex-row narrow:bottom-20">
         <ControlButton icon={Plus} label="Zoom in" onClick={() => map?.zoomIn()} />
         <ControlButton icon={Minus} label="Zoom out" onClick={() => map?.zoomOut()} />
       </div>

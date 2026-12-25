@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "@/lib/motion";
 import { useEffect, useState } from "react";
 import type { Map as MapboxMap } from "mapbox-gl";
 import { MAP_CONSTANTS } from "@/lib/mapbox/constants";
@@ -29,23 +30,24 @@ export function useFollowVehicle(
     const onArrive = () => {
       arrived = true;
     };
+    // First, because without the flight (reduced motion) it has arrived at once.
+    map.once("moveend", onArrive);
+    const still = prefersReducedMotion();
     map.flyTo({
       center: [start.lng, start.lat],
       zoom: 17.5,
       pitch: 60,
-      bearing: start.bearing ?? map.getBearing(),
+      bearing: (still ? null : start.bearing) ?? map.getBearing(),
       speed: MAP_CONSTANTS.CAMERA.SPEED,
       curve: MAP_CONSTANTS.CAMERA.CURVE,
-      essential: true,
     });
-    map.once("moveend", onArrive);
 
     const unsubscribe = vehicleAnimator.subscribe(() => {
       const position = arrived && vehicleAnimator.getPosition(vehicleId);
       if (!position) return;
       map.jumpTo({
         center: [position.lng, position.lat],
-        bearing: position.bearing ?? map.getBearing(),
+        bearing: (still ? null : position.bearing) ?? map.getBearing(),
       });
     });
 

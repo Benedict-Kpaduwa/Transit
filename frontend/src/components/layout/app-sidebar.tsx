@@ -33,7 +33,7 @@ import { useSidebar } from "@/context/sidebar-context";
 import { useAlerts, useLiveSources, useStations } from "@/hooks/queries";
 import { formatClock } from "@/lib/format";
 import { CITY } from "@/lib/city";
-import { cn } from "@/lib/utils";
+import { cn, plain } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 import { useTheme } from "@/stores/use-theme-store";
 import type { Station } from "@/types";
@@ -73,10 +73,6 @@ function NavItem({
     </Tooltip>
   );
 }
-
-/** Without accents or capitals: people type "cote-vertu". */
-const plain = (text: string) =>
-  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** What the city's alert feed says; no answer is not the same as no alerts. */
 function useServiceStatus() {
@@ -251,7 +247,11 @@ const AppSidebar = () => {
             placeholder={`Search ${CITY.rail} stations`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
           />
+          <p role="status" className="sr-only">
+            {text && `${matches.length} ${matches.length === 1 ? "station" : "stations"} found`}
+          </p>
           {text && (
             <div className="absolute inset-x-0 top-full z-50 mt-1 max-h-[300px] overflow-y-auto rounded-xl border border-sidebar-border bg-sidebar p-2 shadow-xl">
               {matches.map((station) => (

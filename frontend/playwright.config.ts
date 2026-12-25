@@ -34,7 +34,7 @@ export default defineConfig({
     },
     {
       name: "mobile",
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|accessibility)\.spec\.ts/,
       use: { ...devices["Pixel 7"], launchOptions },
     },
   ],

@@ -1,3 +1,6 @@
+import Loading from "@/components/shared/loading";
+import { usePanelFocus } from "@/hooks/usePanelFocus";
+import RouteBadge from "@/components/shared/route-badge";
 import { useState } from "react";
 import {
   AlertTriangle,
@@ -30,13 +33,9 @@ function Badges({ rides }: { rides: CommuteRide[] }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       {rides.map((r, i) => (
-        <span
-          key={i}
-          className="rounded px-1.5 py-0.5 text-[11px] font-bold text-white"
-          style={{ backgroundColor: r.color }}
-        >
+        <RouteBadge key={i} color={r.color}>
           {r.line ?? r.route_short_name}
-        </span>
+        </RouteBadge>
       ))}
     </span>
   );
@@ -62,8 +61,8 @@ function Options({
   return (
     <fieldset className="min-w-0">
       <legend className="mb-1 text-xs font-medium">{title}</legend>
-      {loading && <Loader2 className={cn("size-3.5 animate-spin", QUIET)} />}
-      {failed && <p className="text-xs text-red-500">Couldn't work this out. Try again shortly.</p>}
+      {loading && <Loading label="Working out your trip" />}
+      {failed && <p role="alert" className="py-1.5 text-xs text-red-700 dark:text-red-400">Couldn't work this out. Try again shortly.</p>}
       {options?.length === 0 && (
         <p className={cn("text-xs", QUIET)}>No useful bus or train. Walking may be quicker.</p>
       )}
@@ -100,6 +99,8 @@ function Setup({ onDone }: { onDone: () => void }) {
   const [homeAt, setHomeAt] = useState(commute?.homeAt ?? "17:00");
   const [chosen, setChosen] = useState({ work: 0, home: 0 });
 
+  const panel = usePanelFocus<HTMLDivElement>("setup", onDone, '[data-opens="commute"]');
+
   const ready = home && work && days.length > 0 && !editing;
   const ask = (direction: Direction, time: string) =>
     ready && time
@@ -119,7 +120,12 @@ function Setup({ onDone }: { onDone: () => void }) {
   const reset = () => setChosen({ work: 0, home: 0 });
 
   return (
-    <div className="space-y-3 p-2">
+    <div
+      {...panel}
+      role="group"
+      aria-label="My commute settings"
+      className="space-y-3 p-2 outline-none"
+    >
       {(["home", "work"] as const).map((slot) => {
         const place = slot === "home" ? home : work;
         const Icon = slot === "home" ? Home : Briefcase;
@@ -130,6 +136,7 @@ function Setup({ onDone }: { onDone: () => void }) {
           <button
             key={slot}
             type="button"
+            data-opens={`place-${slot}`}
             onClick={() => {
               reset();
               setEditing(slot);
@@ -137,10 +144,11 @@ function Setup({ onDone }: { onDone: () => void }) {
             className="flex w-full items-center gap-2 rounded-lg bg-zinc-500/10 px-3 py-2 text-left text-sm hover:bg-zinc-500/20"
           >
             <Icon className="size-4 shrink-0 text-blue-500" />
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 break-words">
               {place?.name ?? (slot === "home" ? "Where is home?" : "Where is work?")}
             </span>
             <Pencil className={cn("size-3", QUIET)} />
+            <span className="sr-only">Change {slot}</span>
           </button>
         );
       })}
@@ -160,7 +168,7 @@ function Setup({ onDone }: { onDone: () => void }) {
         onDone();
       }}
     >
-      <div className="flex justify-between" role="group" aria-label="Days">
+      <div className="flex flex-wrap justify-between gap-1 narrow:justify-start" role="group" aria-label="Days">
         {DAYS.map((name, day) => (
           <button
             key={name}
@@ -172,7 +180,7 @@ function Setup({ onDone }: { onDone: () => void }) {
               setDays((d) => (d.includes(day) ? d.filter((x) => x !== day) : [...d, day].sort()));
             }}
             className={cn(
-              "size-8 rounded-full text-xs font-semibold",
+              "size-9 shrink-0 rounded-full text-xs font-semibold",
               days.includes(day) ? "bg-blue-600 text-white" : "bg-zinc-500/15"
             )}
           >
@@ -181,7 +189,7 @@ function Setup({ onDone }: { onDone: () => void }) {
         ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-xs">
+      <div className="grid grid-cols-2 gap-2 text-xs narrow:grid-cols-1">
         {(
           [
             ["Be at work by", workBy, setWorkBy],
@@ -225,11 +233,11 @@ function Setup({ onDone }: { onDone: () => void }) {
         </>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="submit"
           disabled={!ready || !(there.data?.length || back.data?.length) || there.isLoading || back.isLoading}
-          className="flex-1 rounded-lg bg-blue-600 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+          className="flex-1 rounded-lg bg-blue-600 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-zinc-500/20 disabled:text-inherit"
         >
           Save commute
         </button>
@@ -244,7 +252,7 @@ function Setup({ onDone }: { onDone: () => void }) {
             setCommute(null);
             onDone();
           }}
-          className="text-xs text-red-600 dark:text-red-400"
+          className="py-1.5 text-xs text-red-700 dark:text-red-400"
         >
           Remove my commute
         </button>
@@ -296,7 +304,7 @@ function Notifications() {
           aria-checked={push.on}
           disabled={busy}
           onClick={toggle}
-          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
         >
           {busy ? (
             <Loader2 className="size-4 shrink-0 animate-spin" />
@@ -321,11 +329,11 @@ function Notifications() {
         )}
       </div>
       {problem && (
-        <p role="alert" className="pb-1 text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="pb-1 text-xs text-red-700 dark:text-red-400">
           {problem}
         </p>
       )}
-      <p className={cn("pb-1 text-[11px]", QUIET)}>
+      <p className={cn("pb-1 text-xs", QUIET)}>
         {push.on
           ? "The server keeps your stops, times and watched routes for this, not your addresses. Turning it off deletes them."
           : "Works with the app closed, and warns you of delays and cancellations."}
@@ -357,6 +365,7 @@ export default function CommuteCard() {
     return (
       <button
         type="button"
+        data-opens="commute"
         onClick={() => setEditing(true)}
         className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left hover:bg-zinc-500/10"
       >
@@ -413,7 +422,7 @@ export default function CommuteCard() {
                   </span>
                 )}
               </span>
-              <span className={cn("block text-xs", journey.late ? "text-red-600 dark:text-red-400" : QUIET)}>
+              <span className={cn("block text-xs", journey.late ? "text-red-700 dark:text-red-400" : QUIET)}>
                 Arrive {formatClock(journey.arrive_at)}
                 {journey.late && ", later than you wanted"}
               </span>
@@ -432,6 +441,7 @@ export default function CommuteCard() {
         </button>
         <button
           type="button"
+          data-opens="commute"
           onClick={() => setEditing(true)}
           className={cn("p-2.5", QUIET)}
           aria-label="Change my commute"
@@ -441,7 +451,7 @@ export default function CommuteCard() {
       </div>
 
       {cancelled && (
-        <p className="flex gap-1.5 px-2 text-xs text-red-600 dark:text-red-400">
+        <p className="flex gap-1.5 px-2 text-xs text-red-700 dark:text-red-400">
           <AlertTriangle className="size-3.5 shrink-0" />
           The {formatClock(cancelled.scheduled)} {cancelled.name} is cancelled
         </p>

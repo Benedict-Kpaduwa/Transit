@@ -64,15 +64,15 @@ export function LocationPopup({
   };
 
   return (
-    <Popup at={[lng, lat]} offset={28}>
-      <div className="w-[min(320px,calc(100vw-3rem))] bg-white dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden">
+    <Popup at={[lng, lat]} offset={28} label={name} onClose={onClose}>
+      <div className="w-[min(20rem,calc(100vw-3rem))] bg-white dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="relative bg-linear-to-r from-blue-500/10 to-indigo-500/10 dark:from-blue-600/20 dark:to-purple-600/20 p-4 border-b border-zinc-200 dark:border-zinc-700/50">
           {/* Close button */}
           <button
             onClick={onClose}
             aria-label="Close"
-            className="absolute top-2.5 right-2.5 p-2 rounded-full bg-zinc-100 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-white transition-all"
+            className="absolute top-2.5 right-2.5 p-2 rounded-full bg-zinc-100 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-white transition-all"
           >
             <X className="w-4 h-4" />
           </button>
@@ -84,9 +84,9 @@ export function LocationPopup({
               </span>
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="font-semibold text-zinc-900 dark:text-white text-base leading-tight truncate">
+              <h2 data-panel-title tabIndex={-1} className="font-semibold text-zinc-900 dark:text-white text-base leading-tight break-words">
                 {name}
-              </h3>
+              </h2>
               {brand && brand !== name && (
                 <p className="text-sm text-blue-600 dark:text-blue-400 font-medium mt-0.5">
                   {brand}
@@ -101,7 +101,7 @@ export function LocationPopup({
           {/* Address */}
           {address && (
             <div className="flex items-start gap-2.5 text-zinc-700 dark:text-zinc-300">
-              <MapPin className="w-4 h-4 text-zinc-400 dark:text-zinc-500 mt-0.5 shrink-0" />
+              <MapPin className="w-4 h-4 text-zinc-600 dark:text-zinc-400 mt-0.5 shrink-0" />
               <p className="text-sm leading-relaxed">{address}</p>
             </div>
           )}
@@ -112,13 +112,13 @@ export function LocationPopup({
               {categories.slice(0, 4).map((category, index) => (
                 <Badge
                   key={index}
-                  className="bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700/50 text-[11px] capitalize px-2 py-0.5 font-normal"
+                  className="bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700/50 text-xs capitalize px-2 py-0.5 font-normal"
                 >
                   {category}
                 </Badge>
               ))}
               {categories.length > 4 && (
-                <Badge className="bg-zinc-100 dark:bg-zinc-800/80 text-zinc-500 border-zinc-200 dark:border-zinc-700/50 text-[11px] px-2 py-0.5">
+                <Badge className="bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700/50 text-xs px-2 py-0.5">
                   +{categories.length - 4}
                 </Badge>
               )}
@@ -127,19 +127,20 @@ export function LocationPopup({
 
           {/* Coordinates with actions */}
           <div className="flex items-center justify-between pt-2 border-t border-zinc-200/80 dark:border-zinc-700/50">
-            <span className="text-xs text-zinc-400 dark:text-zinc-500 font-mono">
+            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono">
               {lat.toFixed(5)}, {lng.toFixed(5)}
             </span>
             <div className="flex gap-1">
               <button
                 onClick={copyCoordinates}
                 className={cn(
-                  "p-1.5 rounded-lg transition-all",
+                  "p-2 rounded-lg transition-all",
                   copied
-                    ? "text-emerald-500 dark:text-emerald-400 bg-emerald-500/10"
-                    : "text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    ? "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10"
+                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                 )}
                 title="Copy coordinates"
+                aria-label={copied ? "Coordinates copied" : "Copy coordinates"}
               >
                 {copied ? (
                   <Check className="w-3.5 h-3.5" />
@@ -149,8 +150,9 @@ export function LocationPopup({
               </button>
               <button
                 onClick={openInGoogleMaps}
-                className="p-1.5 rounded-lg text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
+                className="p-2 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
                 title="Open in Google Maps"
+                aria-label="Open in Google Maps, in a new tab"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
@@ -162,7 +164,7 @@ export function LocationPopup({
         <div className="p-4 pt-0">
           <Button
             onClick={() => onGetDirections({ name, coordinates: [lng, lat] })}
-            className="w-full bg-blue-600 font-medium text-white hover:bg-blue-500"
+            className="w-full bg-blue-600 font-medium text-white hover:bg-blue-700"
             size="lg"
           >
             <Navigation className="mr-2 size-4" />

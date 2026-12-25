@@ -56,7 +56,7 @@ export function GuidanceCard({ guide }: { guide: TripGuide }) {
         </div>
       </div>
       {guidance.phase !== "arrived" && (
-        <p className="mt-3 flex justify-between text-xs text-zinc-400">
+        <p className="mt-3 flex flex-wrap justify-between gap-x-2 text-xs text-zinc-400">
           <span>Arrive about {formatClock(guidance.arriveAt)}</span>
           {guidance.realtime ? (
             <span className="font-medium text-green-400">Live</span>
@@ -92,7 +92,7 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
             stop();
             planner.replanFrom(here, trip.destination);
           }}
-          className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-500"
+          className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
         >
           Find another way
         </button>
@@ -102,7 +102,7 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
           Going by the clock. Allow location for prompts based on where you are.
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {ride?.trip_id && (
           <button
             onClick={() =>
@@ -132,7 +132,7 @@ export function GuidanceActions({ guide, planner }: { guide: TripGuide; planner:
         </button>
       </div>
       {permission === "granted" && (
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-xs text-zinc-400">
           Notifications work while this page stays open, even in the background.
         </p>
       )}

@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, openMap, test, PLACES } from "./fake-city";
+import { expect, openMap, test } from "./fake-city";
 
 test("live vehicles appear, and tell you about themselves", async ({ page }) => {
   await openMap(page);
@@ -45,37 +44,3 @@ test("a route being watched shows its alerts", async ({ page, city }) => {
   await page.reload();
   await expect(page.getByRole("list", { name: "Route alerts" })).toContainText("Detour on 16 Av");
 });
-
-for (const colorScheme of ["light", "dark"] as const) {
-  test.describe(`${colorScheme} theme`, () => {
-    test.use({ colorScheme });
-
-    test("the main screens pass an accessibility check", async ({ page }) => {
-      const check = async (screen: string) => {
-        const { violations } = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-          .exclude(".mapboxgl-ctrl-attrib") // Mapbox's own, and required as it is
-          .analyze();
-        const found = violations.flatMap((v) =>
-          v.nodes.map((n) => `${screen}: ${v.id}: ${n.html.slice(0, 160)}`)
-        );
-        expect.soft(found).toEqual([]);
-      };
-      await openMap(page);
-      await check("map");
-      await page.getByLabel("Search CTrain stations").fill("beta");
-      await page.getByRole("button", { name: "Beta Station" }).first().click();
-      const sheet = page.getByRole("region", { name: "Beta Station" });
-      await sheet.getByRole("button", { name: "Save Beta Station" }).click();
-      await expect(sheet).toHaveCSS("opacity", "1");
-      await check("station");
-      await sheet.getByRole("button", { name: "Directions here" }).click();
-      await check("planner");
-      await page.goto(`/#to=${PLACES.work[1]},${PLACES.work[0]},Work&from=51.04,-114.07,Home`);
-      await page.getByRole("button", { name: /11 min/ }).first().click();
-      await page.getByRole("button", { name: "Start trip" }).click();
-      await expect(page.getByRole("button", { name: "End trip" })).toBeVisible();
-      await check("trip");
-    });
-  });
-}

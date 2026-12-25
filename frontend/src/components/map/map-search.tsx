@@ -57,7 +57,6 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
         zoom: MAP_CONSTANTS.FLY_TO.ZOOM,
         speed: MAP_CONSTANTS.FLY_TO.SPEED,
         curve: MAP_CONSTANTS.FLY_TO.CURVE,
-        essential: true,
       });
     } catch (err) {
       setRetrieveError(err instanceof Error ? err.message : "Couldn't open that place");
@@ -80,9 +79,9 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
   const isLoading = isSearching || isRetrieving;
 
   return (
-      <section className={cn("z-10", className)}>
+      <section role="search" className={cn("z-10", className)}>
         {/* Mapbox has already matched these; filtering again hides good ones. */}
-        <Command shouldFilter={false} className="rounded-lg">
+        <Command label={`Search places in ${CITY.name}`} shouldFilter={false} className="rounded-lg focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-500">
           <div
             className={cn(
               "w-full flex items-center justify-between px-3 gap-1",
@@ -100,7 +99,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
                 type="button"
                 onClick={clearSearch}
                 aria-label="Clear search"
-                className="-m-1.5 p-1.5 shrink-0 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                className="-m-1.5 p-2 shrink-0 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               >
                 <X className="size-4" />
               </button>
@@ -113,6 +112,11 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
             )}
           </div>
 
+          <p role="status" className="sr-only">
+            {!isOpen || isLoading
+              ? ""
+              : (error ?? (showEmptyState ? "No places found" : `${results.length} places found`))}
+          </p>
           {/* Always there, because the input refers to it by id. */}
           <CommandList className={cn("max-h-60 overflow-y-auto", !isOpen && "hidden")}>
               {!isOpen ? null : error ? (

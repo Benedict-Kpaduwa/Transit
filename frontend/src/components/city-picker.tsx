@@ -36,21 +36,18 @@ export function CitySuggestion() {
   const here = location && cityAt(location.lng, location.lat);
   if (!here || here.id === CITY.id || dismissed) return null;
   return (
-    <div
-      role="status"
-      className="mb-safe fixed bottom-4 left-1/2 md:bottom-24 z-[60] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-zinc-700 bg-zinc-900 py-1.5 pl-4 pr-2 text-sm text-white shadow-xl"
-    >
-      You're in {here.name}
+    <div className="mb-safe fixed bottom-4 left-1/2 md:bottom-24 z-[60] flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-3xl border border-zinc-700 bg-zinc-900 py-1.5 pl-4 pr-2 text-sm text-white shadow-xl">
+      <span role="status">You're in {here.name}</span>
       <button
         onClick={() => switchCity(here.id)}
-        className="rounded-full bg-blue-600 px-3 py-1 font-semibold hover:bg-blue-500"
+        className="rounded-full bg-blue-600 px-3 py-1.5 font-semibold hover:bg-blue-700"
       >
         Switch
       </button>
       <button
         onClick={() => setDismissed(true)}
         aria-label={`Stay in ${CITY.name}`}
-        className="rounded-full p-1.5 text-zinc-300 hover:bg-zinc-800"
+        className="rounded-full p-2 text-zinc-300 hover:bg-zinc-800"
       >
         <X className="size-4" />
       </button>

@@ -1,11 +1,8 @@
+import { prefersReducedMotion } from "@/lib/motion";
 import { useEffect, useState } from "react";
 import { MobileDashboard } from "@/components/mobile-dashboard";
 
 const EXIT_MS = 340;
-
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * The mobile "home" dashboard, presented as a full-height sheet over the map.
@@ -48,7 +45,7 @@ export function MobileHome({ open }: { open: boolean }) {
   return (
     <div
       className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-black"
-      aria-hidden={!shown}
+      inert={!open}
       style={{
         transform: shown ? "translateY(0)" : "translateY(100%)",
         opacity: shown ? 1 : 0,

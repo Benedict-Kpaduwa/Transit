@@ -39,12 +39,12 @@ export default function TripBody({ planner, guide }: { planner: Planner; guide: 
             },
           })
         }
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-500"
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
       >
         <Play className="size-4 fill-current" /> Start trip
       </button>
       {!userLocation && (
-        <p className="-mt-2 text-center text-[11px] text-zinc-500">
+        <p className="-mt-2 text-center text-xs text-zinc-400">
           Allow location when asked to be told when to get off
         </p>
       )}

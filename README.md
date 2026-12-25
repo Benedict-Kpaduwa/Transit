@@ -29,6 +29,7 @@ Departures and trip planning work in all of them. Where there is no live data, t
 - **Step-free routes**, where the Transit App API says so. The published schedule isn't used for this, so the fallback planner can't.
 - **Punctuality** of each route, measured by the API over the last 28 days. A route is shown once there are 100 observations.
 - **Service alerts** from the city.
+- **Accessible** by design: the web app aims for WCAG 2.1 AA. Everything on the map is also in a list that works from the keyboard and with a screen reader, and the layout holds at 400% zoom, with text at twice the size, and with less movement.
 - **Several cities**: pick one, or take the suggestion when you are in another. Each keeps its own saved places.
 
 No city here publishes GPS for its trains. Their positions are estimated from stop times and the shape of the track. All are drawn as the same Calgary train.
@@ -85,7 +86,7 @@ cd backend && python -m pytest
 cd frontend && pnpm lint && pnpm build && pnpm test
 ```
 
-`pnpm test` drives the production build in a browser with the API and map tiles faked, including an accessibility check. The first time, run `pnpm exec playwright install chromium`. GitHub Actions runs all of this on every pull request, and `.github/workflows/uptime.yml` checks the live site every 15 minutes.
+`pnpm test` drives the production build in a browser with the API and map tiles faked. `e2e/accessibility.spec.ts` checks every screen in both themes, on a computer and on a phone, for contrast, names, keyboard use, zoom and large text. Add new screens to it. It can't replace trying them with a screen reader. The first time, run `pnpm exec playwright install chromium`. GitHub Actions runs all of this on every pull request, and `.github/workflows/uptime.yml` checks the live site every 15 minutes.
 
 ## How it fits together
 
