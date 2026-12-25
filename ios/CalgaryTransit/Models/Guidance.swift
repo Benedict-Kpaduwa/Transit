@@ -57,6 +57,11 @@ enum Guidance {
         var leg: Int
         var arriveAt: Date?
         var realtime = false
+        // The lock screen counts down by itself, so it needs the time rather
+        // than the minutes left: "Red Line train leaves in" and `due`.
+        var due: Date?
+        var label: String?
+        var labelDetail: String?
     }
 
     struct RideTimes {
@@ -213,6 +218,8 @@ enum Guidance {
                 let wait = leaveAt(progress, s)?.timeIntervalSince(s.now) ?? 0
                 if wait >= 60 {
                     advice.headline = "Leave in \(length(wait))"
+                    advice.label = "Leave in"
+                    advice.due = leaveAt(progress, s)
                     advice.urgency = wait < 360 ? .soon : .calm
                 } else {
                     advice.headline = "Leave now"
@@ -221,7 +228,12 @@ enum Guidance {
                 return advice
             }
             advice.headline = segment.instruction ?? "Walk"
-            if let times, times.boardAt.timeIntervalSince(s.now) < 180 { advice.urgency = .soon }
+            if let ride, let times {
+                if times.boardAt.timeIntervalSince(s.now) < 180 { advice.urgency = .soon }
+                advice.label = "\(vehicleName(ride)) leaves in"
+                advice.labelDetail = advice.headline
+                advice.due = times.boardAt
+            }
             return advice
         }
 
@@ -236,6 +248,10 @@ enum Guidance {
             advice.detail = "Board at \(segment.from?.name ?? "the stop")"
                 + (segment.headsign.map { ", towards \($0)" } ?? "")
             advice.urgency = away < 150 ? .now : .calm
+            if away >= 60 {
+                advice.label = "\(vehicleName(segment)) arrives in"
+                advice.due = times.boardAt
+            }
             return advice
         }
 
@@ -264,6 +280,9 @@ enum Guidance {
             advice.headline = "Stay on for \(times.stopsLeft) stops"
             advice.detail = "Get off at \(off), \(clock(times.alightAt))"
                 + (times.nextStop.map { ". Next: \($0)" } ?? "")
+            advice.label = "Get off at \(off) in"
+            advice.labelDetail = "\(times.stopsLeft) stops" + (times.nextStop.map { ". Next: \($0)" } ?? "")
+            advice.due = times.alightAt
         }
         return advice
     }
@@ -370,5 +389,17 @@ enum Guidance {
     }
     private static func inMinutes(_ seconds: TimeInterval) -> String {
         seconds < 60 ? "now" : "in \(length(seconds))"
+    }
+}
+
+extension Guidance.Advice {
+    var icon: String {
+        switch phase {
+        case .leave, .walk: "figure.walk"
+        case .wait: "clock.fill"
+        case .ride: "tram.fill"
+        case .arrived: "checkmark.circle.fill"
+        case .problem: "exclamationmark.triangle.fill"
+        }
     }
 }

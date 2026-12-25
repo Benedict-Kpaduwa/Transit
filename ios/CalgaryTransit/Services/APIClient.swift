@@ -40,8 +40,20 @@ struct APIClient {
         guard var comps = URLComponents(string: (base ?? baseURL) + path) else { throw APIError.badURL }
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw APIError.badURL }
+        return try await send(URLRequest(url: url))
+    }
 
-        let (data, response) = try await URLSession.shared.data(from: url)
+    private func post<T: Decodable>(_ path: String, _ body: some Encodable) async throws -> T {
+        guard let url = URL(string: baseURL + path) else { throw APIError.badURL }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder.api.encode(body)
+        return try await send(request)
+    }
+
+    private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw APIError.http(http.statusCode)
         }
@@ -72,6 +84,10 @@ struct APIClient {
     func lrtTracks() async throws -> [TrackLine] {
         let fc: GeoFeatureCollection = try await get("/lrt/tracks")
         return fc.tracks
+    }
+
+    func shape(_ id: String) async throws -> TrackPath {
+        try await get("/shapes/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)")
     }
 
     // MARK: Live data
@@ -111,12 +127,39 @@ struct APIClient {
 
     // MARK: Trip planning
 
-    func planTrip(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, stepFree: Bool) async throws -> TripPlanResponse {
-        try await get("/trip/plan", query: [
+    func planTrip(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, stepFree: Bool,
+                  when: TripTime = .now) async throws -> TripPlanResponse {
+        var query = [
             item("origin_lng", from.longitude), item("origin_lat", from.latitude),
             item("dest_lng", to.longitude), item("dest_lat", to.latitude),
             item("accessibility", stepFree ? "strict" : "none"),
-        ])
+        ]
+        switch when {
+        case .now: break
+        case .leave(let at): query.append(item("leave_time", Int(at.timeIntervalSince1970)))
+        case .arrive(let by): query.append(item("arrive_by", Int(by.timeIntervalSince1970)))
+        }
+        return try await get("/trip/plan", query: query)
+    }
+
+    // MARK: Commute
+
+    func commuteOptions(_ direction: Commute.Direction, from: PlaceRef, to: PlaceRef,
+                        days: [Int], time: String) async throws -> [CommuteOption] {
+        struct Question: Encodable {
+            let direction: String, origin: [Double], destination: [Double], days: [Int], time: String
+        }
+        let r: CommuteOptionsResponse = try await post("/commute/options", Question(
+            direction: direction.rawValue, origin: [from.longitude, from.latitude],
+            destination: [to.longitude, to.latitude], days: days, time: time))
+        return r.options
+    }
+
+    /// Nil when there is no way to go, so nothing to ask about.
+    func nextCommute(_ commute: Commute) async throws -> NextCommute? {
+        struct Plan: Encodable { let days: [Int], work: CommuteWay?, home: CommuteWay? }
+        guard commute.isPossible else { return nil }
+        return try await post("/commute/next", Plan(days: commute.days, work: commute.toWork?.way, home: commute.toHome?.way))
     }
 
     /// `near` is when the rider expects to be aboard; it settles which day's run is meant.

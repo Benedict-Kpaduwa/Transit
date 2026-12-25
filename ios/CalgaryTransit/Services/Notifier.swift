@@ -30,9 +30,30 @@ enum Notifier {
 
     /// Every trip reminder, including any set before the app was last closed.
     static func cancelAllReminders() async {
-        let ids = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(tripPrefix) }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
+        cancel(await pending(prefix: tripPrefix))
     }
+
+    /// Replaces one with the same id. Goes out at once if the time has passed.
+    static func schedule(_ id: String, at: Date, title: String, body: String) {
+        let wait = at.timeIntervalSinceNow
+        add(id, title: title, body: body,
+            trigger: wait > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil)
+    }
+
+    static func pending(prefix: String) async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+    }
+
+    static func cancel(_ ids: some Sequence<String>) {
+        center.removePendingNotificationRequests(withIdentifiers: Array(ids))
+    }
+
+    static func isBlocked() async -> Bool {
+        await center.notificationSettings().authorizationStatus == .denied
+    }
+
+    /// Show notifications while the app is open as well.
+    static func showInApp() { center.delegate = InAppNotifications.shared }
 
     private static func add(_ id: String, title: String, body: String, trigger: UNNotificationTrigger?) {
         let content = UNMutableNotificationContent()
@@ -43,15 +64,29 @@ enum Notifier {
     }
 }
 
-/// Looks for disruptions on watched routes while the app is closed. iOS decides
+private final class InAppNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = InAppNotifications()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}
+
+/// Checks watched routes and the commute while the app is closed. iOS decides
 /// when that happens, from how often the app is used; it can be hours apart.
 enum DisruptionCheck {
     /// Also listed in project.yml.
     static let taskID = "com.benedictkpaduwa.calgarytransit.alerts"
 
     @MainActor
+    private static func isWanted(_ saved: SavedStore) -> Bool {
+        !saved.routes.isEmpty || saved.commute?.remind == true
+    }
+
+    @MainActor
     static func scheduleNext(for saved: SavedStore) {
-        guard !saved.routes.isEmpty else {
+        guard isWanted(saved) else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
             return
         }
@@ -63,6 +98,7 @@ enum DisruptionCheck {
     @MainActor
     static func run(for saved: SavedStore) async {
         scheduleNext(for: saved)
+        if saved.commute?.remind == true { await CommuteKeeper(saved: saved).refresh(inBackground: true) }
         guard !saved.routes.isEmpty, let alerts = try? await APIClient.shared.alerts() else { return }
         for alert in saved.takeNew(alerts) {
             let affected = saved.routes.filter { alert.routes.contains($0.route) }.map(\.name)

@@ -160,14 +160,31 @@ struct Vehicle: Decodable, Identifiable {
     let color: String?
     let headsign: String?
     let position: Position
+    let tripId: String?
+    let nextStop: String?
+    let nextStopTime: Date?
+    let delay: Double          // seconds
+    let isTrain: Bool
+    /// Where a train is on its track, for `/shapes/{id}`.
+    let shapeId: String?
+    let shapeDistance: Double?
     /// False when a train is where the timetable says, not where a prediction puts it.
     let realtime: Bool
 
     var id: String { vehicleId }
+    var tint: Color { Color(hex: color) ?? .busGrey }
+    var badgeText: String { (isTrain ? line : nil) ?? routeShortName ?? "?" }
+    /// "Red Line train", "Route 72 bus"
+    var name: String {
+        guard isTrain else { return "Route \(routeShortName ?? "unknown") bus" }
+        return "\(City.current.lines(named: line).first?.label ?? City.current.rail) train"
+    }
+    var mark: String { City.current.lines(named: line).first?.mark ?? "" }
     var coordinate: CLLocationCoordinate2D { .init(latitude: position.latitude, longitude: position.longitude) }
 
     enum CodingKeys: String, CodingKey {
         case vehicleId, routeId, routeShortName, line, color, headsign, position, realtime
+        case tripId, nextStop, nextStopTime, delaySeconds, vehicleType, shapeId, shapeDistance
     }
 
     init(from decoder: Decoder) throws {
@@ -182,6 +199,13 @@ struct Vehicle: Decodable, Identifiable {
         color = c.lossyString(.color)
         headsign = c.lossyString(.headsign)
         position = try c.decode(Position.self, forKey: .position)
+        tripId = c.lossyString(.tripId)
+        nextStop = c.lossyString(.nextStop)
+        nextStopTime = c.lossyDate(.nextStopTime)
+        delay = c.lossyDouble(.delaySeconds) ?? 0
+        isTrain = c.lossyString(.vehicleType) == "CTrain"
+        shapeId = c.lossyString(.shapeId)
+        shapeDistance = c.lossyDouble(.shapeDistance)
         realtime = (try? c.decode(Bool.self, forKey: .realtime)) ?? true
     }
 }

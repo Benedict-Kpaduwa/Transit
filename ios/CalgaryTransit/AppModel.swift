@@ -1,6 +1,7 @@
 import SwiftUI
 import MapKit
 import Observation
+import UIKit
 
 struct PlaceRef: Hashable, Codable {
     let name: String
@@ -32,6 +33,8 @@ enum SheetRoute: Hashable {
     case place(PlaceRef)
     case planner
     case guide
+    case vehicle(id: String)
+    case network
 }
 
 enum TravelMode: String, CaseIterable, Identifiable {
@@ -59,14 +62,20 @@ final class AppModel {
     let api = APIClient.shared
     let location: LocationManager
     let guide: TripGuide
-    let saved = SavedStore()
+    let saved: SavedStore
+    let commute: CommuteKeeper
 
     /// Service alerts in effect, across every route.
     var alerts: [ServiceAlert] = []
 
     init() {
+        let large = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
+        collapsed = .height(large ? 210 : 150)
+        sheetDetent = collapsed
         location = LocationManager()
         guide = TripGuide(location: location)
+        saved = SavedStore()
+        commute = CommuteKeeper(saved: saved)
     }
 
     // Map data
@@ -75,6 +84,10 @@ final class AppModel {
     var ctrains: [Vehicle] = []
     var buses: [Vehicle] = []
     var showBuses = false
+    /// Where each vehicle is drawn just now, on its way to where it was last reported.
+    private(set) var drawn: [String: CLLocationCoordinate2D] = [:]
+    private var glides: [String: Glide] = [:]
+    private var tracksByShape: [String: TrackPath] = [:]
     var mapIsZoomedIn = false
     var camera: MapCameraPosition = .region(MKCoordinateRegion(
         center: City.current.coordinate,
@@ -82,13 +95,17 @@ final class AppModel {
     ))
 
     var currentCamera: MapCamera?
+    var visibleRegion: MKCoordinateRegion?
     var is3D = false
     var satellite = false
     private var centeredOnUser = false
+    private var needsLocation = false
 
     // Sheet
     var path: [SheetRoute] = []
-    var sheetDetent: PresentationDetent = .height(150)
+    /// The search field and a glimpse of what's below, taller when text is very large.
+    let collapsed: PresentationDetent
+    var sheetDetent: PresentationDetent
 
     // Nearby departures
     var nearby: [NearbyStop] = []
@@ -98,6 +115,7 @@ final class AppModel {
     // Pin + planned trip drawn on the map
     var pin: PlaceRef?
     var mode: TravelMode = .transit
+    var when: TripTime = .now
     var origin: PlaceRef?              // nil means "my location"
     var destination: PlaceRef?
     var tripRoutes: [TripRoute] = []
@@ -160,8 +178,75 @@ final class AppModel {
         while !Task.isCancelled {
             if let t = try? await api.ctrains() { ctrains = t }
             if showBuses, let b = try? await api.buses() { buses = b }
+            await loadShapes()
+            moveVehicles()
             try? await Task.sleep(for: .seconds(15))
         }
+    }
+
+    func loadBuses() async {
+        if let b = try? await api.buses() { buses = b }
+        moveVehicles()
+    }
+
+    func vehicle(_ id: String) -> Vehicle? {
+        ctrains.first { $0.id == id } ?? buses.first { $0.id == id }
+    }
+
+    private func loadShapes() async {
+        for id in Set(ctrains.compactMap(\.shapeId)) where tracksByShape[id] == nil {
+            tracksByShape[id] = try? await api.shape(id)
+        }
+    }
+
+    private func moveVehicles() {
+        let now = Date()
+        var next: [String: Glide] = [:]
+        for vehicle in ctrains + (showBuses ? buses : []) {
+            var glide = glides[vehicle.id] ?? Glide(vehicle, now: now)
+            glide.move(to: vehicle, path: vehicle.shapeId.flatMap { tracksByShape[$0] }, now: now)
+            next[vehicle.id] = glide
+        }
+        glides = next
+        drawVehicles(now)
+    }
+
+    private func drawVehicles(_ now: Date) {
+        // With Reduce Motion on they go straight to where they were reported.
+        drawn = glides.mapValues { reduceMotion ? $0.target : $0.at(now) }
+    }
+
+    /// Close up, only what's in view and a little beyond: drawing the rest costs battery.
+    func onMap(_ vehicles: [Vehicle]) -> [Vehicle] {
+        guard mapIsZoomedIn, let region = visibleRegion else { return vehicles }
+        return vehicles.filter {
+            let at = drawn[$0.id] ?? $0.coordinate
+            return abs(at.latitude - region.center.latitude) < region.span.latitudeDelta
+                && abs(at.longitude - region.center.longitude) < region.span.longitudeDelta
+        }
+    }
+
+    /// Small steps, each one glided into the next. Zoomed out, a second's
+    /// travel is less than a pixel, so they come less often.
+    func glideVehicles() async {
+        while !Task.isCancelled {
+            let step = mapIsZoomedIn ? 1.0 : 5.0
+            try? await Task.sleep(for: .seconds(step))
+            guard !reduceMotion, !glides.isEmpty else { continue }
+            withAnimation(.linear(duration: step)) { drawVehicles(Date(timeIntervalSinceNow: step)) }
+        }
+    }
+
+    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+
+    /// Move the map, without the flight for riders who asked for less motion.
+    private func moveCamera(_ position: MapCameraPosition) {
+        withAnimation(reduceMotion ? nil : .default) { camera = position }
+    }
+
+    /// For riders who can't see that something changed further down the screen.
+    private func announce(_ message: String) {
+        UIAccessibility.post(notification: .announcement, argument: message)
     }
 
     func pollAlerts() async {
@@ -197,6 +282,8 @@ final class AppModel {
 
     /// Centre on the user the first time a GPS fix arrives, unless they've already opened something.
     func locationUpdated() {
+        // Directions asked for before there was a fix.
+        if needsLocation, path.last == .planner { Task { await plan() } }
         guard !centeredOnUser, path.isEmpty, let here = location.location, city.contains(here.coordinate) else { return }  // only fixes LocationManager accepted as accurate/fresh
         centeredOnUser = true
         centerOnUser()
@@ -207,27 +294,18 @@ final class AppModel {
             location.start()
             return
         }
-        withAnimation {
-            camera = .camera(MapCamera(
-                centerCoordinate: loc.coordinate,
-                distance: 2500,
-                heading: 0,
-                pitch: is3D ? 60 : 0
-            ))
-        }
+        moveCamera(.camera(MapCamera(centerCoordinate: loc.coordinate, distance: 2500, heading: 0, pitch: is3D ? 60 : 0)))
     }
 
     func toggle3D() {
         is3D.toggle()
         let cam = currentCamera ?? MapCamera(centerCoordinate: city.coordinate, distance: 8000)
-        withAnimation {
-            camera = .camera(MapCamera(
-                centerCoordinate: cam.centerCoordinate,
-                distance: is3D ? min(cam.distance, 3000) : cam.distance,
-                heading: cam.heading,
-                pitch: is3D ? 60 : 0
-            ))
-        }
+        moveCamera(.camera(MapCamera(
+            centerCoordinate: cam.centerCoordinate,
+            distance: is3D ? min(cam.distance, 3000) : cam.distance,
+            heading: cam.heading,
+            pitch: is3D ? 60 : 0
+        )))
     }
 
     // MARK: Navigation
@@ -235,14 +313,30 @@ final class AppModel {
     func open(_ ref: StopRef) {
         path = [.stop(ref)]
         sheetDetent = .medium
-        camera = .camera(MapCamera(centerCoordinate: ref.coordinate, distance: 1800))
+        moveCamera(.camera(MapCamera(centerCoordinate: ref.coordinate, distance: 1800)))
+    }
+
+    func open(_ station: Station) {
+        open(StopRef(kind: .station(name: station.name, line: station.arrivalsLineFilter), title: station.name,
+                     latitude: station.latitude, longitude: station.longitude))
+    }
+
+    func open(_ vehicle: Vehicle) {
+        path = [.vehicle(id: vehicle.id)]
+        center(on: vehicle)
+    }
+
+    func center(on vehicle: Vehicle) {
+        sheetDetent = .medium
+        let at = drawn[vehicle.id] ?? vehicle.coordinate
+        moveCamera(.camera(MapCamera(centerCoordinate: at, distance: 2500)))
     }
 
     func show(place: PlaceRef) {
         pin = place
         path = [.place(place)]
         sheetDetent = .medium
-        camera = .camera(MapCamera(centerCoordinate: place.coordinate, distance: 2500))
+        moveCamera(.camera(MapCamera(centerCoordinate: place.coordinate, distance: 2500)))
     }
 
     func openGuide() {
@@ -272,7 +366,8 @@ final class AppModel {
         startDirections(to: destination, from: from)
     }
 
-    func startDirections(to place: PlaceRef, from start: PlaceRef? = nil) {
+    func startDirections(to place: PlaceRef, from start: PlaceRef? = nil, when: TripTime = .now) {
+        self.when = when
         destination = place
         pin = place
         origin = start
@@ -282,13 +377,23 @@ final class AppModel {
         Task { await plan() }
     }
 
+    /// The commute's next trip, in the planner.
+    func openCommute() {
+        guard let home = saved[.home], let work = saved[.work], let next = commute.next,
+              let direction = next.direction, let target = next.target else { return }
+        mode = .transit
+        let when: TripTime = target < Date() ? .now : direction == .work ? .arrive(target) : .leave(target)
+        startDirections(to: direction == .work ? work : home, from: direction == .work ? home : work, when: when)
+    }
+
     func goHome() {
         path = []
         pin = nil
         destination = nil
         origin = nil
+        when = .now
         clearRoute()
-        sheetDetent = .height(150)
+        sheetDetent = collapsed
     }
 
     func clearRoute() {
@@ -308,19 +413,24 @@ final class AppModel {
         guard let destination else { return }
         planError = nil
         clearRouteKeepingError()
+        needsLocation = originCoordinate == nil
         guard let from = originCoordinate else {
             planError = "Your location isn't available. Choose a starting point."
+            announce(planError!)
             return
         }
         planning = true
-        defer { planning = false }
+        defer {
+            planning = false
+            if !Task.isCancelled { announce(planOutcome) }
+        }
 
         let to = destination.coordinate
 
         switch mode {
         case .transit:
             do {
-                let response = try await api.planTrip(from: from, to: to, stepFree: saved.stepFree)
+                let response = try await api.planTrip(from: from, to: to, stepFree: saved.stepFree, when: when)
                 guard !Task.isCancelled else { return }
                 if response.success, !response.routes.isEmpty {
                     tripRoutes = response.routes
@@ -341,12 +451,18 @@ final class AppModel {
                 let response = try await MKDirections(request: request).calculate()
                 appleRoute = response.routes.first
                 if let route = appleRoute {
-                    camera = .rect(route.polyline.boundingMapRect.insetBy(dx: -1500, dy: -1500))
+                    moveCamera(.rect(route.polyline.boundingMapRect.insetBy(dx: -1500, dy: -1500)))
                 }
             } catch {
                 planError = "No \(mode == .walk ? "walking" : "driving") route found."
             }
         }
+    }
+
+    private var planOutcome: String {
+        if let planError { return planError.isEmpty ? "No route found" : planError }
+        let found = mode == .transit ? tripRoutes.count : appleRoute == nil ? 0 : 1
+        return found == 1 ? "1 route found" : "\(found) routes found"
     }
 
     private func clearRouteKeepingError() {
@@ -367,6 +483,6 @@ final class AppModel {
             let p = MKMapPoint(c)
             rect = rect.union(MKMapRect(x: p.x, y: p.y, width: 0, height: 0))
         }
-        camera = .rect(rect.insetBy(dx: -rect.width * 0.2 - 800, dy: -rect.height * 0.35 - 800))
+        moveCamera(.rect(rect.insetBy(dx: -rect.width * 0.2 - 800, dy: -rect.height * 0.35 - 800)))
     }
 }

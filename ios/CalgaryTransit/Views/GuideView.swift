@@ -9,7 +9,7 @@ struct GuideView: View {
             if let advice = model.guide.advice {
                 Section { AdviceCard(advice: advice).listRowInsets(EdgeInsets()) } footer: {
                     if advice.phase != .arrived, !model.guide.hasLocation {
-                        Text("No location right now, so this goes by the clock.")
+                        Text("No location right now, so this goes by the clock.").foregroundStyle(.quiet)
                     }
                 }
                 if advice.phase == .problem {
@@ -18,24 +18,25 @@ struct GuideView: View {
                             Label("Find another way", systemImage: "arrow.triangle.branch")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .mainButton()
                         .listRowBackground(Color.clear)
                     }
                 }
                 if let route = model.guide.route, advice.phase != .arrived {
-                    Section("Steps") {
+                    Section {
                         ForEach(Array(route.segments.enumerated()), id: \.element.id) { index, segment in
-                            SegmentRow(segment: segment)
-                                .opacity(index < advice.leg ? 0.4 : 1)
-                                .listRowBackground(index == advice.leg ? Color.accentColor.opacity(0.12) : nil)
-                                .accessibilityAddTraits(index == advice.leg ? .isSelected : [])
+                            SegmentRow(segment: segment, state: index < advice.leg ? .done : index == advice.leg ? .now : nil)
+                                .listRowBackground(index == advice.leg ? Color.link.opacity(0.12) : nil)
                         }
+                    } header: {
+                        SectionTitle("Steps")
                     }
                 }
             }
             Section {
                 Button(model.guide.advice?.phase == .arrived ? "Done" : "End trip",
                        role: model.guide.advice?.phase == .arrived ? nil : .destructive) { model.endTrip() }
+                    .foregroundStyle(model.guide.advice?.phase == .arrived ? Color.link : .danger)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -48,16 +49,6 @@ struct GuideView: View {
 struct AdviceCard: View {
     let advice: Guidance.Advice
 
-    private var icon: String {
-        switch advice.phase {
-        case .leave, .walk: "figure.walk"
-        case .wait: "clock.fill"
-        case .ride: "tram.fill"
-        case .arrived: "checkmark.circle.fill"
-        case .problem: "exclamationmark.triangle.fill"
-        }
-    }
-
     /// Dark enough for white text on every one.
     private var tint: Color {
         if advice.phase == .problem { return Color(hex: "B3261E")! }
@@ -69,8 +60,8 @@ struct AdviceCard: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.title2).frame(width: 32).accessibilityHidden(true)
+        Reflow(alignment: .top, spacing: 14) {
+            Image(systemName: advice.icon).font(.title2).frame(minWidth: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(advice.headline).font(.title3.bold())
                 Text(advice.detail).font(.subheadline)

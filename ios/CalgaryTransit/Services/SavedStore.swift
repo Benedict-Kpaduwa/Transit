@@ -19,6 +19,8 @@ final class SavedStore {
         var routes: [WatchedRoute] = []
         var seenAlerts: [String] = []
         var stepFree = false
+        // Optional, so that what was saved before it existed still loads.
+        var commute: Commute?
     }
 
     enum Spot: String, Identifiable, CaseIterable {
@@ -44,6 +46,11 @@ final class SavedStore {
     var stepFree: Bool {
         get { contents.stepFree }
         set { contents.stepFree = newValue }
+    }
+
+    var commute: Commute? {
+        get { contents.commute }
+        set { contents.commute = newValue }
     }
 
     subscript(spot: Spot) -> PlaceRef? {

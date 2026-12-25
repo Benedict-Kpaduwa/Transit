@@ -3,6 +3,8 @@ import MapKit
 
 struct TransitMapView: View {
     @Environment(AppModel.self) private var model
+    /// How much of the bottom is under the sheet.
+    let covered: CGFloat
 
     var body: some View {
         @Bindable var model = model
@@ -18,30 +20,30 @@ struct TransitMapView: View {
 
             ForEach(model.stations) { station in
                 Annotation(station.name, coordinate: station.coordinate, anchor: .center) {
-                    StationMarker(station: station)
-                        .onTapGesture {
-                            model.open(StopRef(
-                                kind: .station(name: station.name, line: station.arrivalsLineFilter),
-                                title: station.name,
-                                latitude: station.latitude,
-                                longitude: station.longitude
-                            ))
-                        }
+                    Button { model.open(station) } label: {
+                        StationMarker(station: station, target: model.mapIsZoomedIn ? 44 : 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(station.name), \(station.lines.map(\.label).joined(separator: " and "))")
                 }
                 .annotationTitles(model.mapIsZoomedIn ? .visible : .hidden)
             }
 
-            ForEach(model.ctrains) { train in
-                Annotation(train.headsign ?? "", coordinate: train.coordinate, anchor: .center) {
-                    TrainMarker(color: Color(hex: train.color) ?? .busGrey)
+            ForEach(model.onMap(model.ctrains)) { train in
+                Annotation(train.headsign ?? "", coordinate: model.drawn[train.id] ?? train.coordinate, anchor: .center) {
+                    Button { model.open(train) } label: { TrainMarker(color: train.tint, mark: train.mark) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(train.spoken)
                 }
                 .annotationTitles(.hidden)
             }
 
             if model.showBuses {
-                ForEach(model.buses) { bus in
-                    Annotation(bus.routeShortName ?? "", coordinate: bus.coordinate, anchor: .center) {
-                        BusMarker(route: bus.routeShortName, color: Color(hex: bus.color) ?? .busGrey)
+                ForEach(model.onMap(model.buses)) { bus in
+                    Annotation(bus.routeShortName ?? "", coordinate: model.drawn[bus.id] ?? bus.coordinate, anchor: .center) {
+                        Button { model.open(bus) } label: { BusMarker(route: bus.routeShortName, color: bus.tint) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(bus.spoken)
                     }
                     .annotationTitles(.hidden)
                 }
@@ -79,6 +81,8 @@ struct TransitMapView: View {
         .mapStyle(model.satellite
             ? .hybrid(elevation: .realistic)
             : .standard(elevation: .realistic, pointsOfInterest: .including([.publicTransport, .park, .airport, .university, .hospital])))
+        // Centre things in the part of the map that shows above the sheet.
+        .safeAreaPadding(.bottom, covered)
         .mapControls {
             MapCompass()
             MapScaleView()
@@ -86,6 +90,7 @@ struct TransitMapView: View {
         .onMapCameraChange(frequency: .onEnd) { context in
             model.mapIsZoomedIn = context.region.span.latitudeDelta < 0.06
             model.currentCamera = context.camera
+            model.visibleRegion = context.region
             model.is3D = context.camera.pitch > 5
         }
         .onChange(of: model.location.location) { _, _ in model.locationUpdated() }
@@ -96,6 +101,8 @@ struct TransitMapView: View {
 
 struct StationMarker: View {
     let station: Station
+    /// How big an area answers to a finger. Smaller when stations crowd together.
+    let target: CGFloat
 
     /// Half and half where two lines meet.
     private var ring: LinearGradient {
@@ -111,36 +118,50 @@ struct StationMarker: View {
             .frame(width: 14, height: 14)
             .overlay(Circle().stroke(ring, lineWidth: 3.5))
             .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
-            .contentShape(Circle().inset(by: -10))
+            .frame(width: target, height: target)
+            .contentShape(Circle())
     }
 }
 
 struct TrainMarker: View {
     let color: Color
+    /// The line's letter or number, so it isn't told by colour alone.
+    let mark: String
+    @ScaledMetric(relativeTo: .caption) private var size = 13.0
 
     var body: some View {
-        Image(systemName: "tram.fill")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 26, height: 26)
-            .background(color, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
-            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+        HStack(spacing: 1) {
+            Image(systemName: "tram.fill").font(.system(size: size * 0.8, weight: .bold))
+            Text(mark).font(.system(size: size, weight: .heavy))
+        }
+        .foregroundStyle(color.ink)
+        .padding(.horizontal, 4)
+        .frame(minWidth: 30, minHeight: 26)
+        .background(color, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
+        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
 struct BusMarker: View {
     let route: String?
     let color: Color
+    @ScaledMetric(relativeTo: .caption) private var size = 11.0
 
     var body: some View {
         Text(route ?? "")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 20, minHeight: 16)
+            .font(.system(size: size, weight: .bold))
+            .foregroundStyle(color.ink)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 24, minHeight: 18)
             .background(color, in: Capsule())
             .overlay(Capsule().stroke(.white, lineWidth: 1.5))
+            .frame(minWidth: 32, minHeight: 32)
+            .contentShape(Rectangle())
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -150,25 +171,32 @@ struct MapButtons: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            button(model.location.isAuthorized ? "location.fill" : "location.slash") { model.centerOnUser() }
+            button("Show my location") { model.centerOnUser() } label: {
+                Image(systemName: model.location.isAuthorized ? "location.fill" : "location.slash")
+            }
             Divider().frame(width: 36)
-            button(nil, label: model.is3D ? "2D" : "3D") { model.toggle3D() }
+            button(model.is3D ? "Flat map" : "3D map") { model.toggle3D() } label: {
+                Text(model.is3D ? "2D" : "3D").bold()
+            }
             Divider().frame(width: 36)
-            button(model.satellite ? "map" : "globe.americas.fill") { model.satellite.toggle() }
+            button(model.satellite ? "Street map" : "Satellite map") { model.satellite.toggle() } label: {
+                Image(systemName: model.satellite ? "map" : "globe.americas.fill")
+            }
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .font(.body)
+        // Room for larger text, but not so large that it covers the map.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
         .padding(.trailing, 12)
         .padding(.top, 8)
     }
 
-    private func button(_ symbol: String?, label: String? = nil, action: @escaping () -> Void) -> some View {
+    private func button(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
-            Group {
-                if let label { Text(label).font(.system(size: 15, weight: .bold)) }
-                else if let symbol { Image(systemName: symbol).font(.system(size: 17)) }
-            }
-            .frame(width: 44, height: 44)
+            label().padding(4).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
+        .accessibilityLabel(name)
+        .accessibilityShowsLargeContentViewer { Text(name) }
     }
 }
