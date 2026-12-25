@@ -12,8 +12,10 @@ import type {
   TripSegment,
   TripTime,
 } from "@/services/api";
+import { t } from "@/lib/i18n";
 
-export type TravelMode = "transit" | "driving" | "walking";
+export type TravelMode = "transit" | "park-ride" | "cycling" | "driving" | "walking";
+type WholeWay = "driving" | "walking" | "cycling";
 export type TimeMode = "now" | "leave" | "arrive";
 
 export interface TripEnd {
@@ -29,7 +31,7 @@ const endAt = ({ name, coordinates: [lng, lat] }: Place): TripEnd => ({
   coords: { lng, lat },
 });
 const hereAt = (coords: Coords): TripEnd => ({
-  text: "Your location",
+  text: t("Your location"),
   coords,
   isCurrentLocation: true,
 });
@@ -37,7 +39,7 @@ const NO_ROUTES: TripRoute[] = [];
 
 /** Drawn like a one-leg trip. */
 function wholeWay(
-  mode: "driving" | "walking",
+  mode: WholeWay,
   directions: SimpleDirections,
   origin: TripEnd,
   destination: TripEnd
@@ -45,8 +47,11 @@ function wholeWay(
   const { coordinates } = directions.geometry;
   return [
     {
-      type: mode === "walking" ? "walk" : "drive",
-      instruction: `${mode === "walking" ? "Walk" : "Drive"} to ${destination.text}`,
+      type: mode === "walking" ? "walk" : mode === "cycling" ? "bike" : "drive",
+      instruction: t(
+        mode === "walking" ? "Walk to {place}" : mode === "cycling" ? "Cycle to {place}" : "Drive to {place}",
+        { place: destination.text }
+      ),
       from: { name: origin.text, coordinates: coordinates[0] },
       to: { name: destination.text, coordinates: coordinates[coordinates.length - 1] },
       distance: directions.distance,
@@ -55,6 +60,39 @@ function wholeWay(
       steps: directions.steps,
     },
   ];
+}
+
+/** Cycling all the way, in the same form as the trips that take a train for part of it. */
+function byBikeOnly(segments: TripSegment[], when: TripTime, now: number): TripRoute {
+  const [{ duration }] = segments;
+  const depart = when.arriveBy ? when.arriveBy - duration : when.leaveTime ?? now;
+  return {
+    id: "by-bike",
+    segments: [{ ...segments[0], departure_time: depart, arrival_time: depart + duration }],
+    mode_chips: [{ type: "bike", minutes: Math.max(1, Math.round(duration / 60)) }],
+    summary: {
+      total_duration: duration,
+      total_walking_distance: 0,
+      transit_line: null,
+      num_transfers: 0,
+      fare: "",
+      depart_at: depart,
+      arrive_at: depart + duration,
+      realtime: false,
+    },
+  };
+}
+
+/** The shorter of two trips, in seconds, or of whichever there is. */
+function quickest(...routes: (TripRoute | null | undefined)[]): number | undefined {
+  const times = routes.flatMap((r) => r?.summary.total_duration ?? []);
+  return times.length ? Math.min(...times) : undefined;
+}
+
+/** A route the rider would rather not take. */
+export interface AvoidedRoute {
+  id: string;
+  label: string;
 }
 
 /**
@@ -74,6 +112,7 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showSteps, setShowSteps] = useState(false);
   const [fromHere, setFromHere] = useState(false);
+  const [avoided, setAvoided] = useState<AvoidedRoute[]>([]);
 
   // "Get directions" pressed somewhere, or a shared trip opened. Adjusting
   // state during render is React's documented alternative to an effect here.
@@ -85,6 +124,7 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
       setDestination(endAt(to));
       setShowSteps(false);
       setSelectedId(null);
+      setAvoided([]);
       if (from) setOrigin(endAt(from));
       if (requestedTrip.mode) setMode(requestedTrip.mode);
       if (requestedTrip.timeMode) {
@@ -110,18 +150,46 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     return timeMode === "arrive" ? { arriveBy: unix, stepFree } : { leaveTime: unix, stepFree };
   }, [timeMode, time, stepFree]);
 
-  const transit = useTripPlan(origin.coords, destination.coords, when);
-  // Fetched up front so the tabs can compare all three.
+  const avoid = useMemo(() => avoided.map((r) => r.id), [avoided]);
+  const byTransit = useTripPlan(origin.coords, destination.coords, when, { avoid });
+  // These take the server longer to work out, so only when asked for.
+  const byCar = useTripPlan(
+    origin.coords, destination.coords, when, { access: "car", avoid }, mode === "park-ride"
+  );
+  const byBike = useTripPlan(
+    origin.coords, destination.coords, when, { access: "bike", avoid }, mode === "cycling"
+  );
+  const cycling = useDirections(origin.coords, destination.coords, "cycling", mode === "cycling");
+  // Fetched up front so the tabs can compare them.
   const driving = useDirections(origin.coords, destination.coords, "driving");
   const walking = useDirections(origin.coords, destination.coords, "walking");
 
-  const routes = (transit.data?.success && transit.data.routes) || NO_ROUTES;
+  /** The trips with a vehicle in them, for the ways of travelling that have those. */
+  const transit = mode === "park-ride" ? byCar : mode === "cycling" ? byBike : byTransit;
+  const allTheWay = useMemo(
+    () =>
+      cycling.data?.success
+        ? byBikeOnly(
+            wholeWay("cycling", cycling.data, origin, destination), when,
+            Math.floor(cycling.dataUpdatedAt / 1000)
+          )
+        : null,
+    [cycling.data, cycling.dataUpdatedAt, origin, destination, when]
+  );
+  const routes = useMemo(() => {
+    const planned = (transit.data?.success && transit.data.routes) || NO_ROUTES;
+    if (mode !== "cycling" || !allTheWay) return planned;
+    return [allTheWay, ...planned].sort(
+      (a, b) => a.summary.total_duration - b.summary.total_duration
+    );
+  }, [transit.data, mode, allTheWay]);
+  const fastest = byTransit.data?.success ? byTransit.data.routes?.[0] : undefined;
   const route = routes.find((r) => r.id === selectedId) ?? routes[0] ?? null;
   const simple = mode === "driving" ? driving : walking;
 
   const segments = useMemo(() => {
     if (!origin.coords || !destination.coords) return null;
-    if (mode === "transit") return route?.segments ?? null;
+    if (mode !== "driving" && mode !== "walking") return route?.segments ?? null;
     return simple.data?.success
       ? wholeWay(mode, simple.data, origin, destination)
       : null;
@@ -164,6 +232,7 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     setSelectedId(null);
     setShowSteps(false);
     setTimeModeState("now");
+    setAvoided([]);
   }, []);
 
   return {
@@ -197,9 +266,22 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
     }),
     time,
     setTime: edit(setTime),
+    /** Whether the trips on offer are made of legs, rather than one set of directions. */
+    hasRoutes: mode !== "driving" && mode !== "walking",
     transit,
-    driving,
-    walking,
+    isLoading: transit.isLoading || (mode === "cycling" && cycling.isLoading),
+    /** How long each way takes, where that is known. */
+    durations: {
+      transit: fastest?.summary.total_duration,
+      "park-ride": byCar.data?.success ? byCar.data.routes?.[0].summary.total_duration : undefined,
+      cycling: quickest(allTheWay, byBike.data?.success ? byBike.data.routes?.[0] : null),
+      driving: driving.data?.success ? driving.data.duration : undefined,
+      walking: walking.data?.success ? walking.data.duration : undefined,
+    } satisfies Record<TravelMode, number | undefined>,
+    avoided,
+    avoidRoute: (route: AvoidedRoute) =>
+      edit(setAvoided)([...avoided.filter((r) => r.id !== route.id), route]),
+    allowRoute: (id: string) => edit(setAvoided)(avoided.filter((r) => r.id !== id)),
     simple,
     routes,
     route,
@@ -217,6 +299,7 @@ export function useTripPlanner(onRoute: (segments: TripSegment[] | null) => void
       setDestination(endAt(to));
       setMode("transit");
       setTimeModeState("now");
+      setAvoided([]);
       setSelectedId(null);
       setShowSteps(false);
       store.setPlannerOpen(true);

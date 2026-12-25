@@ -1,0 +1,23 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transit Live uses your location to show nearby stops, plan trips from where you are, and guide you through a trip."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transit Live utilise votre position pour afficher les arrêts à proximité, planifier des trajets depuis l'endroit où vous êtes et vous guider."
+          }
+        }
+      }
+    }
+  }
+}

@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { CityPicker } from "@/components/city-picker";
+import { CityPicker, LanguagePicker } from "@/components/city-picker";
 import CommuteCard from "@/components/commute-card";
 import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
@@ -32,11 +32,12 @@ import { Input } from "@/components/ui/input";
 import { useSidebar } from "@/context/sidebar-context";
 import { useAlerts, useLiveSources, useStations } from "@/hooks/queries";
 import { formatClock } from "@/lib/format";
-import { CITY } from "@/lib/city";
+import { CITY, RAIL } from "@/lib/city";
 import { cn, plain } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 import { useTheme } from "@/stores/use-theme-store";
 import type { Station } from "@/types";
+import { plural, t } from "@/lib/i18n";
 
 function NavItem({
   icon: Icon,
@@ -84,17 +85,17 @@ function useServiceStatus() {
       ...base,
       icon: HelpCircle,
       color: "text-zinc-400",
-      label: sources?.alerts === false ? "Not published" : isLoading ? "Checking…" : "Unknown",
+      label: sources?.alerts === false ? t("Not published") : isLoading ? t("Checking…") : t("Unknown"),
     };
   }
   if (!alerts.length) {
-    return { ...base, icon: CheckCircle2, color: "text-green-700 dark:text-green-500", label: "No alerts" };
+    return { ...base, icon: CheckCircle2, color: "text-green-700 dark:text-green-500", label: t("No alerts") };
   }
   return {
     ...base,
     icon: AlertTriangle,
     color: "text-amber-700 dark:text-amber-500",
-    label: `${alerts.length} alert${alerts.length > 1 ? "s" : ""}`,
+    label: plural(alerts.length, "{n} alert", "{n} alerts"),
   };
 }
 
@@ -123,7 +124,7 @@ function LineDots({ station }: { station: Station }) {
       {station.lines.map((line) => (
         <span
           key={line.name}
-          title={line.label}
+          title={t(line.label)}
           className="size-2.5 rounded-full"
           style={{ backgroundColor: line.color }}
         />
@@ -184,29 +185,29 @@ const AppSidebar = () => {
           <Logo />
         </SidebarHeader>
         <SidebarContent className="flex flex-col items-center space-y-2 px-2 py-4">
-          <NavItem icon={Search} label="Find a station" onClick={() => setOpen(true)} />
+          <NavItem icon={Search} label={t("Find a station")} onClick={() => setOpen(true)} />
           <NavItem
             icon={status.icon}
-            label={`Service: ${status.label}`}
+            label={t("Service: {status}", { status: status.label })}
             className={status.color}
             onClick={() => setOpen(true)}
           />
           <NavItem
             icon={Navigation}
-            label="Plan a trip"
+            label={t("Plan a trip")}
             active={store.plannerOpen}
             onClick={() => store.setPlannerOpen(!store.plannerOpen)}
           />
           <div className="my-2 h-px w-8 bg-sidebar-border" />
           <NavItem
             icon={Train}
-            label="Live trains"
+            label={t("Live trains")}
             active={store.showLiveTrains}
             onClick={() => store.toggleLayer("showLiveTrains")}
           />
           <NavItem
             icon={Bus}
-            label="Live buses"
+            label={t("Live buses")}
             active={store.showLiveBuses}
             onClick={() => store.toggleLayer("showLiveBuses")}
           />
@@ -229,9 +230,9 @@ const AppSidebar = () => {
           <div className="flex items-center gap-3">
             <Logo />
             <div>
-              <h1 className="text-base font-bold tracking-tight">{CITY.name} Transit</h1>
+              <h1 className="text-base font-bold tracking-tight">{t("{city} Transit", { city: CITY.name })}</h1>
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Live Tracker
+                {t("Live Tracker")}
               </p>
             </div>
           </div>
@@ -243,14 +244,14 @@ const AppSidebar = () => {
         <div className="relative mb-5">
           <Input
             type="text"
-            aria-label={`Search ${CITY.rail} stations`}
-            placeholder={`Search ${CITY.rail} stations`}
+            aria-label={t("Search {rail} stations", { rail: RAIL })}
+            placeholder={t("Search {rail} stations", { rail: RAIL })}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setQuery("")}
           />
           <p role="status" className="sr-only">
-            {text && `${matches.length} ${matches.length === 1 ? "station" : "stations"} found`}
+            {text && plural(matches.length, "{n} station found", "{n} stations found")}
           </p>
           {text && (
             <div className="absolute inset-x-0 top-full z-50 mt-1 max-h-[300px] overflow-y-auto rounded-xl border border-sidebar-border bg-sidebar p-2 shadow-xl">
@@ -268,7 +269,7 @@ const AppSidebar = () => {
                 </button>
               ))}
               {!matches.length && (
-                <p className="px-3 py-2 text-sm text-muted-foreground">No station matches</p>
+                <p className="px-3 py-2 text-sm text-muted-foreground">{t("No station matches")}</p>
               )}
             </div>
           )}
@@ -276,22 +277,22 @@ const AppSidebar = () => {
 
         <div className="mb-4 grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-sidebar-border p-3">
-            <p className="mb-1 text-xs font-medium text-muted-foreground">Service</p>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{t("Service")}</p>
             <p className={cn("flex items-center gap-1.5 text-sm font-semibold", status.color)}>
               <status.icon className="size-4" /> {status.label}
             </p>
           </div>
           <div className="rounded-xl border border-sidebar-border p-3">
-            <p className="mb-1 text-xs font-medium text-muted-foreground">{CITY.rail}</p>
-            <p className="text-sm font-semibold">{all.length} stations</p>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{RAIL}</p>
+            <p className="text-sm font-semibold">{plural(all.length, "{n} station", "{n} stations")}</p>
           </div>
         </div>
 
-        <Section icon={Briefcase} title="My commute">
+        <Section icon={Briefcase} title={t("My commute")}>
           <CommuteCard />
         </Section>
         {status.alerts.length > 0 && (
-          <Section icon={AlertTriangle} title="Service alerts">
+          <Section icon={AlertTriangle} title={t("Service alerts")}>
             <div className="max-h-60 divide-y divide-sidebar-border overflow-y-auto">
               {status.alerts.map((alert) => (
                 <details key={alert.id} className="px-3 py-2 text-xs">
@@ -314,13 +315,13 @@ const AppSidebar = () => {
           </Section>
         )}
 
-        <Section icon={Star} title="Saved">
+        <Section icon={Star} title={t("Saved")}>
           <SavedPanel />
         </Section>
-        <Section icon={Clock} title={`Nearby ${CITY.rail} departures`}>
+        <Section icon={Clock} title={t("Nearby {rail} departures", { rail: RAIL })}>
           <NearbyDepartures vehicleType="CTrain" />
         </Section>
-        <Section icon={Clock} title="Nearby bus departures">
+        <Section icon={Clock} title={t("Nearby bus departures")}>
           <NearbyDepartures vehicleType="Bus" />
         </Section>
       </SidebarContent>
@@ -329,11 +330,14 @@ const AppSidebar = () => {
         <MapPin className="size-4 text-muted-foreground" />
         <div className="flex-1 text-xs text-muted-foreground">
           <CityPicker className="font-medium" />
-          {status.updated > 0 && <p>Alerts checked {formatClock(status.updated / 1000)}</p>}
+          <div>
+            <LanguagePicker className="font-medium" />
+          </div>
+          {status.updated > 0 && <p>{t("Alerts checked {time}", { time: formatClock(status.updated / 1000) })}</p>}
         </div>
         <Button variant="ghost" size="icon" className="size-8" onClick={handleThemeToggle}>
           <img src="/brightness.svg" alt="" className="size-5 dark:invert" />
-          <span className="sr-only">Toggle theme</span>
+          <span className="sr-only">{t("Toggle theme")}</span>
         </Button>
       </div>
     </Sidebar>

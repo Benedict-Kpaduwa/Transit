@@ -12,10 +12,11 @@ import {
 import DepartureRow from "@/components/departure-row";
 import type { MapVehicle } from "@/components/map/vehicle-layer";
 import { useStopArrivals } from "@/hooks/queries";
-import { CITY, lineNamed } from "@/lib/city";
+import { RAIL, lineNamed } from "@/lib/city";
 import { formatAgo, formatClock, formatDelay } from "@/lib/format";
 import { useMapStore } from "@/stores/useMapStore";
 import type { BusStop } from "@/types";
+import { t } from "@/lib/i18n";
 
 const CARD =
   "dark w-[min(18.75rem,calc(100vw-3rem))] overflow-hidden rounded-2xl border border-zinc-700/60 bg-zinc-900 text-white shadow-2xl";
@@ -48,7 +49,7 @@ function Header({
       <button
         onClick={onClose}
         className="-m-1 self-start rounded-full p-2 hover:bg-current/15"
-        aria-label="Close"
+        aria-label={t("Close")}
       >
         <X className="size-4" />
       </button>
@@ -87,36 +88,36 @@ export function VehiclePopup({
       at={[vehicle.lng, vehicle.lat]}
       followId={vehicle.id}
       offset={34}
-      label={`${isTrain ? CITY.rail : "Bus"} ${vehicle.label}`}
+      label={`${isTrain ? RAIL : t("Bus")} ${t(vehicle.label)}`}
       onClose={onClose}
     >
       <div className={CARD}>
         <Header
           color={vehicle.color}
           icon={isTrain ? Train : Bus}
-          title={isTrain ? lineNamed(vehicle.label)?.label ?? vehicle.label : `Route ${vehicle.label}`}
-          subtitle={vehicle.headsign ? `to ${vehicle.headsign}` : "Destination unknown"}
+          title={isTrain ? t(lineNamed(vehicle.label)?.label ?? vehicle.label) : t("Route {route}", { route: vehicle.label })}
+          subtitle={vehicle.headsign ? t("to {place}", { place: vehicle.headsign }) : t("Destination unknown")}
           onClose={onClose}
         />
         <div className="px-3.5 pb-3.5 pt-1.5">
-          {vehicle.nextStop && <Fact label="Next stop" value={vehicle.nextStop} />}
+          {vehicle.nextStop && <Fact label={t("Next stop")} value={vehicle.nextStop} />}
           {vehicle.nextStopTime && (
-            <Fact label="Arriving" value={formatClock(vehicle.nextStopTime)} />
+            <Fact label={t("Arriving")} value={formatClock(vehicle.nextStopTime)} />
           )}
           {vehicle.delay !== undefined && (
-            <Fact label="Running" value={formatDelay(vehicle.delay)} />
+            <Fact label={t("Running")} value={formatDelay(vehicle.delay)} />
           )}
           <Fact
-            label={isTrain ? "Position" : "Last report"}
+            label={isTrain ? t("Position") : t("Last report")}
             value={
               !isTrain
                 ? formatAgo(vehicle.timestamp, now)
                 : vehicle.live
-                  ? "Estimated from stop times"
-                  : "From the timetable"
+                  ? t("Estimated from stop times")
+                  : t("From the timetable")
             }
           />
-          {!isTrain && <Fact label="Bus" value={vehicle.id} />}
+          {!isTrain && <Fact label={t("Bus")} value={vehicle.id} />}
           <PunctualityNote route={vehicle.route} className="pt-2 text-xs text-zinc-400" />
           <div className="mt-2.5 grid grid-cols-2 gap-2 narrow:grid-cols-1">
             <button
@@ -132,7 +133,7 @@ export function VehiclePopup({
               }}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2 text-xs font-semibold hover:bg-blue-700"
             >
-              <Crosshair className="size-3.5" /> Follow
+              <Crosshair className="size-3.5" /> {t("Follow")}
             </button>
             <button
               onClick={() => {
@@ -141,7 +142,7 @@ export function VehiclePopup({
               }}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-zinc-800 py-2 text-xs font-semibold hover:bg-zinc-700"
             >
-              <Route className="size-3.5" /> View route
+              <Route className="size-3.5" /> {t("View route")}
             </button>
             <WatchRouteButton
               route={{ route: vehicle.route, label: vehicle.label, color: vehicle.color }}
@@ -165,7 +166,7 @@ export function StopPopup({ stop, onClose }: { stop: BusStop; onClose: () => voi
           color="#15803d"
           icon={Bus}
           title={stop.name}
-          subtitle={`Stop ${stop.code}`}
+          subtitle={t("Stop {code}", { code: stop.code })}
           onClose={onClose}
         >
           <SaveStopButton
@@ -185,15 +186,15 @@ export function StopPopup({ stop, onClose }: { stop: BusStop; onClose: () => voi
             ))}
             {stop.routes.length > 12 && (
               <span className="px-1 text-xs text-zinc-400">
-                +{stop.routes.length - 12} more
+                {t("+{n} more", { n: stop.routes.length - 12 })}
               </span>
             )}
           </div>
           <div className="max-h-44 space-y-1 overflow-y-auto">
             {isLoading ? (
-              <Loading label="Loading departures" className="mx-auto my-3" />
+              <Loading label={t("Loading departures")} className="mx-auto my-3" />
             ) : isError ? (
-              <p className="py-2 text-xs text-red-400">Couldn't load departures</p>
+              <p className="py-2 text-xs text-red-400">{t("Couldn't load departures")}</p>
             ) : arrivals?.length ? (
               arrivals.map((arrival) => (
                 <DepartureRow
@@ -207,7 +208,7 @@ export function StopPopup({ stop, onClose }: { stop: BusStop; onClose: () => voi
               ))
             ) : (
               <p className="py-2 text-xs text-zinc-400">
-                No departures in the next 3 hours
+                {t("No departures in the next 3 hours")}
               </p>
             )}
           </div>
@@ -218,7 +219,7 @@ export function StopPopup({ stop, onClose }: { stop: BusStop; onClose: () => voi
             }}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2 text-xs font-semibold hover:bg-blue-700"
           >
-            <Navigation className="size-3.5" /> Directions here
+            <Navigation className="size-3.5" /> {t("Directions here")}
           </button>
         </div>
       </div>

@@ -28,7 +28,7 @@ struct PlaceDetailView: View {
                     ForEach(SavedStore.Spot.allCases) { spot in
                         let isThis = model.saved[spot] == place
                         Button { model.saved[spot] = isThis ? nil : place } label: {
-                            Label(isThis ? "Saved as \(spot.rawValue.lowercased())" : "Set as \(spot.rawValue.lowercased())",
+                            Label(spot == .home ? (isThis ? "Saved as home" : "Set as home") : (isThis ? "Saved as work" : "Set as work"),
                                   systemImage: spot.icon)
                                 .frame(maxWidth: .infinity)
                         }

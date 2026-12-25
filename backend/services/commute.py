@@ -16,6 +16,7 @@ from services import network, schedule_planner
 from services.arrivals_service import MAX_DELAY_SECONDS
 from services.city import LOCAL_TZ
 from services.gtfs_static import GtfsStore, Trip
+from services.language import capital, tr
 from services.realtime import TripUpdate, resolve
 
 # To get from one vehicle to the next, even at the same stop.
@@ -116,7 +117,7 @@ def missing_stops(store: GtfsStore, way: Way) -> bool:
     return any(s not in store.stops for ride in way.rides for s in (ride.from_stop, ride.to_stop))
 
 
-def _hops(
+def vehicles_between(
     store: GtfsStore, updates: Dict[str, TripUpdate], ride: Ride, start: float, end: float, now: float
 ) -> List[Hop]:
     """Every vehicle between two stops leaving in [start, end], cancelled ones aside."""
@@ -165,7 +166,7 @@ def _backwards(store, updates, way: Way, arrive_by: int, now: float) -> Optional
     for i in reversed(range(len(way.rides))):
         start = max(now, arrive_by - SEARCH_SECONDS)
         in_time = [
-            h for h in _hops(store, updates, way.rides[i], start, deadline, now)
+            h for h in vehicles_between(store, updates, way.rides[i], start, deadline, now)
             if h.arrives <= deadline
         ]
         if not in_time:
@@ -180,7 +181,7 @@ def _forwards(store, updates, way: Way, ready: float, now: float) -> Optional[Li
     """Arrive as soon as possible."""
     hops: List[Hop] = []
     for i, ride in enumerate(way.rides):
-        found = _hops(store, updates, ride, ready, ready + SEARCH_SECONDS, now)
+        found = vehicles_between(store, updates, ride, ready, ready + SEARCH_SECONDS, now)
         if not found:
             return None
         best = min(found, key=lambda h: (h.arrives, -h.departs))
@@ -247,6 +248,18 @@ def _ride_json(store: GtfsStore, ride: Ride, hop: Hop) -> dict:
     }
 
 
+def ride_name(english: str) -> str:
+    """ "Red Line" or "Route 9", as `_ride_json` has it, in the reader's language."""
+    if english.startswith("Route "):
+        return tr("Route {route}", route=english.removeprefix("Route "))
+    return capital(tr(english))
+
+
+def _worded(plan: Optional[dict]) -> Optional[dict]:
+    """A journey to show, rather than to remember."""
+    return plan and {**plan, "rides": [{**r, "name": ride_name(r["name"])} for r in plan["rides"]]}
+
+
 def cancelled_ride(
     store: GtfsStore, updates: Dict[str, TripUpdate], direction: Direction, way: Way,
     target: int, now: float,
@@ -285,12 +298,13 @@ def status(
     outdated = missing_stops(store, coming.way)
     known = (store, updates, coming.direction, coming.way, coming.target, now)
     plan = None if outdated else journey(*known)
+    gone = None if outdated else cancelled_ride(*known)
     return {
         "direction": coming.direction,
         "target": coming.target,
         "outdated": outdated,
-        "journey": plan,
-        "cancelled": None if outdated else cancelled_ride(*known),
+        "journey": _worded(plan),
+        "cancelled": gone and {**gone, "name": ride_name(gone["name"])},
         "alerts": [
             {k: a[k] for k in ("id", "title", "description", "routes")}
             for a in affecting(alerts, plan)
@@ -350,7 +364,7 @@ def options(
         seen.add(pattern)
         plan = journey(store, {}, direction, way, target, min(now, target))
         if plan:
-            result.append({"way": way.model_dump(), "journey": plan})
+            result.append({"way": way.model_dump(), "journey": _worded(plan)})
     # Fewer changes are worth some time, but not any amount.
     longest = 1.5 * min((_length(o) for o in result), default=0) + 10 * 60
     return [o for o in result if _length(o) <= longest]

@@ -1,5 +1,6 @@
 import cities from "../../../cities.json" with { type: "json" };
 import type { LngLat } from "@/types";
+import { t } from "@/lib/i18n";
 
 /**
  * The city on screen. It is settled once, before anything is drawn: changing
@@ -21,6 +22,11 @@ export interface City {
   region: string;
   agency: string;
   timezone: string;
+  /**
+   * Alberta and BC stopped changing their clocks in 2026. Devices that haven't
+   * been updated since still do, and would show every time an hour out.
+   */
+  fixed_clock?: { since: string; utc_offset: number };
   center: LngLat;
   /** west, south, east, north */
   bounds: [number, number, number, number];
@@ -76,9 +82,11 @@ function choose(): City {
 }
 
 export const CITY = choose();
+/** What its trains are called, in the reader's language: "CTrain", "Subway". */
+export const RAIL = t(CITY.rail);
 
 if (inBrowser) {
-  document.title = `${CITY.name} Transit`;
+  document.title = t("{city} Transit", { city: CITY.name });
   try {
     // For this tab only: opening a friend's link doesn't move you there.
     sessionStorage.setItem("city", CITY.id);
@@ -112,8 +120,8 @@ export const lineNamed = (name: string | null | undefined) =>
 
 /* ---- The city's clock, which may not be this device's ---------------- */
 
-const clock = new Intl.DateTimeFormat("en-CA", {
-  timeZone: CITY.timezone,
+const clockIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", {
+  timeZone,
   hourCycle: "h23",
   year: "numeric",
   month: "2-digit",
@@ -122,9 +130,16 @@ const clock = new Intl.DateTimeFormat("en-CA", {
   minute: "2-digit",
 });
 
+/** The time zone to show a moment in. */
+export function zoneAt(date: Date, { timezone, fixed_clock }: Pick<City, "timezone" | "fixed_clock"> = CITY): string {
+  if (!fixed_clock || date.getTime() < Date.parse(fixed_clock.since)) return timezone;
+  // These names count the other way round: Etc/GMT+6 is six hours behind.
+  return `Etc/GMT+${-fixed_clock.utc_offset}`;
+}
+
 /** "2026-12-24T17:05", for a datetime-local input. */
 export function toCityTime(date: Date): string {
-  const part = Object.fromEntries(clock.formatToParts(date).map((p) => [p.type, p.value]));
+  const part = Object.fromEntries(clockIn(zoneAt(date)).formatToParts(date).map((p) => [p.type, p.value]));
   return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}`;
 }
 

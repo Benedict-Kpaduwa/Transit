@@ -16,6 +16,7 @@ import { CITY } from "@/lib/city";
 import { MAP_CONSTANTS } from "@/lib/mapbox/constants";
 import { useLocationSearch } from "@/hooks/useMapboxSearch";
 import { useMapStore } from "@/stores/useMapStore";
+import { plural, t } from "@/lib/i18n";
 
 interface MapSearchProps {
   onClear?: () => void;
@@ -59,7 +60,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
         curve: MAP_CONSTANTS.FLY_TO.CURVE,
       });
     } catch (err) {
-      setRetrieveError(err instanceof Error ? err.message : "Couldn't open that place");
+      setRetrieveError(err instanceof Error ? err.message : t("Couldn't open that place"));
     } finally {
       setIsRetrieving(false);
     }
@@ -81,7 +82,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
   return (
       <section role="search" className={cn("z-10", className)}>
         {/* Mapbox has already matched these; filtering again hides good ones. */}
-        <Command label={`Search places in ${CITY.name}`} shouldFilter={false} className="rounded-lg focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-500">
+        <Command label={t("Search places in {city}", { city: CITY.name })} shouldFilter={false} className="rounded-lg focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-500">
           <div
             className={cn(
               "w-full flex items-center justify-between px-3 gap-1",
@@ -89,7 +90,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
             )}
           >
             <CommandInput
-              placeholder={`Search places in ${CITY.name}`}
+              placeholder={t("Search places in {city}", { city: CITY.name })}
               value={query}
               onValueChange={handleInputChange}
               className="flex-1"
@@ -98,7 +99,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
               <button
                 type="button"
                 onClick={clearSearch}
-                aria-label="Clear search"
+                aria-label={t("Clear search")}
                 className="-m-1.5 p-2 shrink-0 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               >
                 <X className="size-4" />
@@ -107,7 +108,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
             {isLoading && (
               <Loader
                 className="size-4 shrink-0 text-primary animate-spin"
-                aria-label="Searching"
+                aria-label={t("Searching")}
               />
             )}
           </div>
@@ -115,7 +116,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
           <p role="status" className="sr-only">
             {!isOpen || isLoading
               ? ""
-              : (error ?? (showEmptyState ? "No places found" : `${results.length} places found`))}
+              : (error ?? (showEmptyState ? t("No places found") : plural(results.length, "{n} place found", "{n} places found")))}
           </p>
           {/* Always there, because the input refers to it by id. */}
           <CommandList className={cn("max-h-60 overflow-y-auto", !isOpen && "hidden")}>
@@ -123,7 +124,7 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
                 <CommandEmpty className="py-6 text-center">
                   <div className="flex flex-col items-center justify-center space-y-1">
                     <p className="text-sm font-medium text-destructive">
-                      Search failed
+                      {t("Search failed")}
                     </p>
                     <p className="text-xs text-muted-foreground">{error}</p>
                   </div>
@@ -131,9 +132,9 @@ export default function MapSearch({ onClear, onSelect, className }: MapSearchPro
               ) : showEmptyState ? (
                 <CommandEmpty className="py-6 text-center">
                   <div className="flex flex-col items-center justify-center space-y-1">
-                    <p className="text-sm font-medium">No locations found</p>
+                    <p className="text-sm font-medium">{t("No locations found")}</p>
                     <p className="text-xs text-muted-foreground">
-                      Try a different search term
+                      {t("Try a different search term")}
                     </p>
                   </div>
                 </CommandEmpty>

@@ -4,6 +4,7 @@ import type { Planner } from "@/hooks/useTripPlanner";
 import { useMapStore } from "@/stores/useMapStore";
 import { GuidanceActions, GuidanceCard } from "./guidance-panel";
 import { TripResults, TripSteps } from "./trip-parts";
+import { t } from "@/lib/i18n";
 
 /** What the planner shows under its header, on desktop and mobile alike. */
 export default function TripBody({ planner, guide }: { planner: Planner; guide: TripGuide }) {
@@ -41,14 +42,14 @@ export default function TripBody({ planner, guide }: { planner: Planner; guide: 
         }
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
       >
-        <Play className="size-4 fill-current" /> Start trip
+        <Play className="size-4 fill-current" /> {t("Start trip")}
       </button>
       {!userLocation && (
         <p className="-mt-2 text-center text-xs text-zinc-400">
-          Allow location when asked to be told when to get off
+          {t("Allow location when asked to be told when to get off")}
         </p>
       )}
-      <TripSteps route={route} destination={destination.text} />
+      <TripSteps route={route} destination={destination.text} onAvoid={planner.avoidRoute} />
     </div>
   );
 }

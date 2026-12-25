@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Bus, RefreshCw, Train, WifiOff } from "lucide-react";
 import OfflineTimes from "@/components/offline-times";
 import { useSavedStore } from "@/stores/useSavedStore";
+import { t } from "@/lib/i18n";
 
 /** No connection: show the timetables kept for saved stops. */
 export default function OfflineScreen({
@@ -23,15 +24,15 @@ export default function OfflineScreen({
         <header className="flex items-center gap-3">
           <WifiOff className="size-6 shrink-0 text-amber-400" aria-hidden />
           <div className="flex-1">
-            <h1 className="text-lg font-bold">No connection</h1>
-            <p className="text-sm text-zinc-400">Timetables saved on this device</p>
+            <h1 className="text-lg font-bold">{t("No connection")}</h1>
+            <p className="text-sm text-zinc-400">{t("Timetables saved on this device")}</p>
           </div>
           <button
             onClick={onRetry}
             disabled={retrying}
             className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold hover:bg-zinc-700"
           >
-            <RefreshCw className={retrying ? "size-4 animate-spin" : "size-4"} /> Retry
+            <RefreshCw className={retrying ? "size-4 animate-spin" : "size-4"} /> {t("Retry")}
           </button>
         </header>
         {stops.map((stop) => (

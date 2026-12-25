@@ -3,16 +3,21 @@ How punctual each route really is.
 
 The city publishes predictions, not history, so this watches the realtime feed
 and notes how late every trip was at each stop as it got there. Counts are kept
-per route, day and hour in a small SQLite file: nothing about riders is stored.
+in a small SQLite file: nothing about riders is stored.
+
+Two things are kept. `punctuality` says how often a route is on time. `delays`
+says how its delays are spread, which is what decides whether a connection
+works: a route that is always two minutes late is easier to change from than
+one that is early one day and ten minutes late the next.
 """
 
 import asyncio
 import logging
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from config import settings
 from services.city import CITY, LOCAL_TZ
@@ -40,7 +45,41 @@ CREATE TABLE IF NOT EXISTS punctuality (
 ) WITHOUT ROWID
 """
 
-Counts = Dict[Tuple[str, str, int], List[int]]
+# By week and part of the day rather than by day and hour: a tenth of the size,
+# and a route has to be seen often before its spread means anything.
+_DELAYS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS delays (
+    route TEXT NOT NULL, period TEXT NOT NULL, week TEXT NOT NULL,
+    minutes INTEGER NOT NULL, observed INTEGER NOT NULL,
+    PRIMARY KEY (route, period, week, minutes)
+) WITHOUT ROWID
+"""
+# Anything beyond counts as this many minutes.
+EARLIEST_MINUTES, LATEST_MINUTES = -10, 60
+
+
+class Observation(NamedTuple):
+    route: str
+    due: datetime  # when the timetable had it at the stop
+    delay: int  # seconds
+
+
+# Minutes late -> how often.
+Spread = Dict[int, int]
+
+
+def period_of(when: datetime) -> str:
+    """Rush hours run differently from evenings and weekends."""
+    if when.weekday() >= 5:
+        return "weekend"
+    for name, until in (("early", 6), ("morning", 9), ("midday", 15), ("afternoon", 18)):
+        if when.hour < until:
+            return name
+    return "evening"
+
+
+def _week_of(day: date) -> str:
+    return (day - timedelta(days=day.weekday())).isoformat()
 
 
 class Recorder:
@@ -51,19 +90,20 @@ class Recorder:
         self._heading_for: Dict[str, tuple] = {}
         with self._connect() as db:
             db.execute(_SCHEMA)
+            db.execute(_DELAYS_SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
     def observe(
         self, store: GtfsStore, updates: Dict[str, TripUpdate], now: float
-    ) -> Counts:
+    ) -> List[Observation]:
         """
         Compare with the last look at the feed. A trip whose next stop has
         changed has served the old one, and the last prediction for that stop
         is as good a record of its arrival as the city publishes.
         """
-        counts: Counts = {}
+        seen: List[Observation] = []
         current = {}
         for trip_id, update in updates.items():
             trip = store.trips.get(trip_id)
@@ -82,17 +122,24 @@ class Recorder:
                 continue
             when = datetime.fromtimestamp(due, LOCAL_TZ)
             route = store.routes[trip.route_id]["route_short_name"]
-            tally = counts.setdefault((route, when.date().isoformat(), when.hour), [0, 0, 0, 0])
+            seen.append(Observation(route, when, delay))
+        self._heading_for = current
+        return seen
+
+    def save(self, seen: List[Observation]) -> None:
+        if not seen:
+            return
+        counts: Dict[Tuple[str, str, int], List[int]] = {}
+        spread: Dict[Tuple[str, str, str, int], int] = {}
+        for route, due, delay in seen:
+            tally = counts.setdefault((route, due.date().isoformat(), due.hour), [0, 0, 0, 0])
             tally[0] += 1
             tally[1] += EARLY_SECONDS <= delay <= LATE_SECONDS
             tally[2] += delay > LATE_SECONDS
             tally[3] += delay
-        self._heading_for = current
-        return counts
-
-    def save(self, counts: Counts) -> None:
-        if not counts:
-            return
+            minutes = min(LATEST_MINUTES, max(EARLIEST_MINUTES, round(delay / 60)))
+            key = (route, period_of(due), _week_of(due.date()), minutes)
+            spread[key] = spread.get(key, 0) + 1
         with self._connect() as db:
             db.executemany(
                 """INSERT INTO punctuality VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -103,11 +150,37 @@ class Recorder:
                        delay_total = delay_total + excluded.delay_total""",
                 [(*key, *tally) for key, tally in counts.items()],
             )
+            db.executemany(
+                """INSERT INTO delays VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT (route, period, week, minutes) DO UPDATE SET
+                       observed = observed + excluded.observed""",
+                [(*key, n) for key, n in spread.items()],
+            )
 
     def prune(self, now: float) -> None:
         oldest = datetime.fromtimestamp(now, LOCAL_TZ).date() - timedelta(days=KEEP_DAYS)
         with self._connect() as db:
             db.execute("DELETE FROM punctuality WHERE day < ?", (oldest.isoformat(),))
+            db.execute("DELETE FROM delays WHERE week < ?", (_week_of(oldest),))
+
+    def spread(self, route: str, when: datetime, now: float) -> Optional[Spread]:
+        """How late a route runs at this time of day, or at any time if that is all there is."""
+        since = datetime.fromtimestamp(now, LOCAL_TZ).date() - timedelta(days=WINDOW_DAYS)
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT period, minutes, SUM(observed) FROM delays
+                   WHERE route = ? AND week >= ? GROUP BY period, minutes""",
+                (route, _week_of(since)),
+            ).fetchall()
+        usual, any_time = {}, {}
+        for period, minutes, observed in rows:
+            any_time[minutes] = any_time.get(minutes, 0) + observed
+            if period == period_of(when):
+                usual[minutes] = observed
+        for found in (usual, any_time):
+            if sum(found.values()) >= MIN_OBSERVATIONS:
+                return found
+        return None
 
     def summary(self, now: float, route: Optional[str] = None) -> List[dict]:
         """Routes with enough observations, least punctual first."""
@@ -144,6 +217,16 @@ def summary(route: Optional[str] = None) -> List[dict]:
     return _recorder.summary(time.time(), route) if _recorder else []
 
 
+def spread(route: str, when: datetime) -> Optional[Spread]:
+    if _recorder is None:
+        return None
+    try:
+        return _recorder.spread(route, when, time.time())
+    except sqlite3.Error:
+        log.exception("Couldn't read the history file")
+        return None
+
+
 async def keep_recording() -> None:
     """Background task. Losing it costs statistics, never the service."""
     global _recorder
@@ -160,8 +243,8 @@ async def keep_recording() -> None:
             store = get_store()
             if store:
                 updates = await get_trip_updates()
-                counts = await asyncio.to_thread(_recorder.observe, store, updates, now)
-                await asyncio.to_thread(_recorder.save, counts)
+                seen = await asyncio.to_thread(_recorder.observe, store, updates, now)
+                await asyncio.to_thread(_recorder.save, seen)
             if now - pruned > 24 * 3600:
                 await asyncio.to_thread(_recorder.prune, now)
                 pruned = now

@@ -8,6 +8,7 @@ import { planOf } from "@/lib/commute";
 import { askToNotify, mayNotify } from "@/lib/notify";
 import { getPushKey, subscribeToPush, unsubscribeFromPush } from "@/services/api";
 import { useSavedStore } from "@/stores/useSavedStore";
+import { language } from "@/lib/i18n";
 
 export type PushResult = "on" | "blocked" | "unsupported" | "failed";
 
@@ -43,6 +44,7 @@ export async function syncPush(): Promise<void> {
     routes: routes.map((r) => r.route),
     commute: planOf(commute),
     lead_minutes: push.leadMinutes,
+    lang: language,
   });
 }
 

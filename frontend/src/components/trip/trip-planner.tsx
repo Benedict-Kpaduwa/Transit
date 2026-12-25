@@ -6,6 +6,7 @@ import type { TripGuide } from "@/hooks/useTripGuidance";
 import { ShareButton } from "@/components/shared/small-actions";
 import TripBody from "./trip-body";
 import { BackButton, TripForm } from "./trip-parts";
+import { t } from "@/lib/i18n";
 
 /** Desktop trip planner: a floating panel over the map. */
 export default function TripPlanner({
@@ -33,10 +34,10 @@ export default function TripPlanner({
         </span>
         <span>
           <span className="block text-sm font-medium text-white">
-            {guide.guidance?.headline ?? "Plan a trip"}
+            {guide.guidance?.headline ?? t("Plan a trip")}
           </span>
           <span className="block text-xs text-zinc-400">
-            {guide.guidance?.detail ?? `Directions with ${CITY.agency}`}
+            {guide.guidance?.detail ?? t("Directions with {agency}", { agency: CITY.agency })}
           </span>
         </span>
         <ChevronRight className="ml-auto size-5 text-zinc-400 transition-transform group-hover:translate-x-1" />
@@ -46,7 +47,7 @@ export default function TripPlanner({
 
   return (
     <section
-      aria-label="Trip planner"
+      aria-label={t("Trip planner")}
       {...panel}
       className="absolute right-20 top-4 z-20 flex max-h-[calc(100%-2rem)] w-[360px] max-w-[calc(100%-7rem)] flex-col rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-xl outline-none backdrop-blur-xl short:overflow-y-auto"
     >
@@ -57,23 +58,23 @@ export default function TripPlanner({
           <Navigation className="size-5 text-blue-400" />
         )}
         <h2 data-panel-title tabIndex={-1} className="flex-1 text-sm font-semibold text-white">
-          {guiding ? "Your trip" : planner.showSteps ? "Trip details" : "Plan a trip"}
+          {guiding ? t("Your trip") : planner.showSteps ? t("Trip details") : t("Plan a trip")}
         </h2>
         {!guiding && planner.shared && planner.hasEnds && (
-          <ShareButton view={planner.shared} title="this trip" className="text-zinc-400" />
+          <ShareButton view={planner.shared} label={t("Share this trip")} title={planner.destination.text} className="text-zinc-400" />
         )}
         {!guiding && (planner.origin.text || planner.destination.text) && (
           <button
             onClick={planner.clear}
             className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-white"
           >
-            Clear
+            {t("Clear")}
           </button>
         )}
         <button
           onClick={() => planner.setOpen(false)}
           className="-mr-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-800"
-          aria-label="Close trip planner"
+          aria-label={t("Close trip planner")}
         >
           <X className="size-4" />
         </button>

@@ -24,7 +24,7 @@ struct TransitMapView: View {
                         StationMarker(station: station, target: model.mapIsZoomedIn ? 44 : 28)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(station.name), \(station.lines.map(\.label).joined(separator: " and "))")
+                    .accessibilityLabel("\(station.name), \(station.lines.map(\.label).joined(separator: String(localized: " and ")))")
                 }
                 .annotationTitles(model.mapIsZoomedIn ? .visible : .hidden)
             }
@@ -192,7 +192,7 @@ struct MapButtons: View {
         .padding(.top, 8)
     }
 
-    private func button(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func button(_ name: LocalizedStringKey, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             label().padding(4).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }

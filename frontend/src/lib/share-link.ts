@@ -22,6 +22,8 @@ export type SharedView =
       time?: number;
     };
 
+const OTHER_MODES = ["driving", "walking", "cycling", "park-ride"] as const;
+
 const round = (value: number) => Number(value.toFixed(5));
 const writePlace = ({ name, coordinates: [lng, lat] }: Place) =>
   `${round(lat)},${round(lng)},${name}`;
@@ -66,7 +68,7 @@ export function readHash(hash: string): SharedView | null {
     kind: "trip",
     from: readPlace(params.get("from")),
     to,
-    mode: mode === "driving" || mode === "walking" ? mode : "transit",
+    mode: OTHER_MODES.find((m) => m === mode) ?? "transit",
     timeMode: timeMode ?? "now",
     time: timeMode ? Number(params.get(timeMode)) : undefined,
   };

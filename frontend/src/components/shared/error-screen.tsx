@@ -2,6 +2,7 @@ import { CityPicker } from "@/components/city-picker";
 import { CITY } from "@/lib/city";
 import { API_URL } from "@/services/api";
 import { AlertCircle, RefreshCw, Server, Wifi } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 interface ErrorScreenProps {
   error: string;
@@ -52,10 +53,10 @@ const ErrorScreen = ({
             {/* Title */}
             <div role="alert" className="text-center mb-6">
               <h1 className="text-2xl font-bold text-white mb-2">
-                Connection Failed
+                {t("Connection Failed")}
               </h1>
               <p className="text-zinc-400 text-sm">
-                Unable to reach the {CITY.name} server
+                {t("Unable to reach the {city} server", { city: CITY.name })}
               </p>
             </div>
 
@@ -76,7 +77,7 @@ const ErrorScreen = ({
               </div>
               <div className="flex items-center gap-3 text-zinc-400 text-xs">
                 <Wifi className="w-4 h-4" />
-                <span>Ensure the backend server is running</span>
+                <span>{t("Ensure the backend server is running")}</span>
               </div>
             </div>
 
@@ -94,13 +95,13 @@ const ErrorScreen = ({
                       : "group-hover:rotate-180 transition-transform duration-500"
                   }`}
                 />
-                {refreshing ? "Retrying..." : "Retry Connection"}
+                {refreshing ? t("Retrying...") : t("Retry Connection")}
               </button>
               <button
                 onClick={() => window.location.reload()}
                 className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium px-6 py-3 rounded-xl transition-colors duration-300 border border-zinc-700"
               >
-                Reload Page
+                {t("Reload Page")}
               </button>
             </div>
           </div>
@@ -108,11 +109,10 @@ const ErrorScreen = ({
           {/* Bottom info */}
           <div className="px-8 py-4 bg-zinc-900/50 border-t border-zinc-800">
             <p className="text-zinc-400 text-xs text-center">
-              Or try another city: <CityPicker className="text-zinc-400" />
+              {t("Or try another city:")} <CityPicker className="text-zinc-400" />
             </p>
             <p className="mt-2 text-zinc-400 text-xs text-center">
-              If the problem persists, check your network connection or contact
-              support
+              {t("If the problem persists, check your network connection or contact support")}
             </p>
           </div>
         </div>

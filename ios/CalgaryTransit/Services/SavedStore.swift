@@ -26,6 +26,8 @@ final class SavedStore {
     enum Spot: String, Identifiable, CaseIterable {
         case home = "Home", work = "Work"
         var id: Self { self }
+        /// The case names are only for the code.
+        var name: String { self == .home ? String(localized: "Home") : String(localized: "Work") }
         var icon: String { self == .home ? "house.fill" : "briefcase.fill" }
     }
 

@@ -18,10 +18,11 @@ import { useAlerts, useStationArrivals, useStopArrivals } from "@/hooks/queries"
 import { useOpenSavedStop } from "@/hooks/useSavedThings";
 import { useMapStore } from "@/stores/useMapStore";
 import { useSavedStore, type SavedStop } from "@/stores/useSavedStore";
+import { t } from "@/lib/i18n";
 
 const SLOTS = [
-  { slot: "home", label: "Home", icon: Home },
-  { slot: "work", label: "Work", icon: Briefcase },
+  { slot: "home", label: t("Home"), icon: Home },
+  { slot: "work", label: t("Work"), icon: Briefcase },
 ] as const;
 
 function StopDepartures({ stop }: { stop: SavedStop }) {
@@ -30,9 +31,9 @@ function StopDepartures({ stop }: { stop: SavedStop }) {
   const { data, isLoading, isError } = stop.kind === "station" ? station : single;
   const trackArrival = useMapStore((s) => s.trackArrival);
   if (isError && !data) return <OfflineTimes stop={stop} limit={3} />;
-  if (isLoading) return <Loading label="Loading departures" className="mx-2 my-1" />;
+  if (isLoading) return <Loading label={t("Loading departures")} className="mx-2 my-1" />;
   if (!data?.length) {
-    return <p className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">No departures in the next 3 hours</p>;
+    return <p className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">{t("No departures in the next 3 hours")}</p>;
   }
   return data
     .slice(0, 3)
@@ -72,7 +73,7 @@ export default function SavedPanel() {
                   <span className="min-w-0">
                     <span className="block text-sm font-medium">{label}</span>
                     <span className="line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400">
-                      {place?.name ?? "Set address"}
+                      {place?.name ?? t("Set address")}
                     </span>
                   </span>
                 </button>
@@ -81,7 +82,7 @@ export default function SavedPanel() {
                     onClick={() => setEditing(slot)}
                     data-opens={`place-${slot}`}
                     className="px-2.5 text-zinc-600 dark:text-zinc-400"
-                    aria-label={`Change ${slot}`}
+                    aria-label={slot === "home" ? t("Change home") : t("Change work")}
                   >
                     <Pencil className="size-3" />
                   </button>
@@ -109,7 +110,7 @@ export default function SavedPanel() {
             <button
               onClick={() => toggleStop(stop)}
               className="p-2.5 text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400"
-              aria-label={`Remove ${stop.name} from saved`}
+              aria-label={t("Remove {stop} from saved", { stop: stop.name })}
             >
               <X className="size-3" />
             </button>
@@ -119,13 +120,12 @@ export default function SavedPanel() {
       ))}
       {!stops.length && (
         <p className="px-2 text-xs text-zinc-600 dark:text-zinc-400">
-          Tap the star on a station or stop to keep it here, with its timetable for when
-          you're offline.
+          {t("Tap the star on a station or stop to keep it here, with its timetable for when you're offline.")}
         </p>
       )}
 
       {routes.length > 0 && (
-        <ul className="space-y-1 border-t border-zinc-500/20 pt-2" aria-label="Route alerts">
+        <ul className="space-y-1 border-t border-zinc-500/20 pt-2" aria-label={t("Route alerts")}>
           {routes.map((r) => {
             const affecting = alerts?.filter((a) => a.routes.includes(r.route)) ?? [];
             return (
@@ -138,13 +138,13 @@ export default function SavedPanel() {
                   </span>
                 ) : (
                   <span className="flex flex-1 items-center gap-1 text-zinc-600 dark:text-zinc-400">
-                    {alerts ? "No alerts" : <><WifiOff className="size-3" /> Unknown</>}
+                    {alerts ? t("No alerts") : <><WifiOff className="size-3" /> {t("Unknown")}</>}
                   </span>
                 )}
                 <button
                   onClick={() => toggleRoute(r)}
                   className="p-2.5 text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400"
-                  aria-label={`Stop alerts for ${r.label}`}
+                  aria-label={t("Stop alerts for {route}", { route: t(r.label) })}
                 >
                   <X className="size-3" />
                 </button>

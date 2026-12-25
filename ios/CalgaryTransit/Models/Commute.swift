@@ -38,15 +38,15 @@ struct CommuteRide: Decodable, Hashable {
         scheduled = c.lossyDate(.scheduled) ?? departs
         tripId = c.lossyString(.tripId) ?? ""
         routeShortName = c.lossyString(.routeShortName)
-        name = c.lossyString(.name) ?? "Route \(routeShortName ?? "?")"
+        name = c.lossyString(.name) ?? String(localized: "Route \(routeShortName ?? "?")")
         line = c.lossyString(.line)
         color = c.lossyString(.color)
-        from = c.lossyString(.from) ?? "the stop"
-        to = c.lossyString(.to) ?? "your stop"
+        from = c.lossyString(.from) ?? String(localized: "the stop")
+        to = c.lossyString(.to) ?? String(localized: "your stop")
         realtime = (try? c.decode(Bool.self, forKey: .realtime)) ?? false
     }
 
-    var badgeText: String { line ?? routeShortName ?? "?" }
+    var badgeText: String { City.named(line ?? routeShortName ?? "?") }
     var minutesLate: Int { Int((departs.timeIntervalSince(scheduled) / 60).rounded()) }
 }
 
@@ -123,7 +123,7 @@ struct Commute: Codable, Hashable {
         init?(_ option: CommuteOption?) {
             guard let option, let first = option.journey.rides.first else { return nil }
             self.init(way: option.way, leave: City.current.clock(option.journey.leaveAt),
-                      ride: "\(first.name) from \(first.from)")
+                      ride: String(localized: "\(first.name) from \(first.from)"))
         }
     }
 
@@ -171,7 +171,7 @@ extension City {
         let ahead = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
                                             to: calendar.startOfDay(for: date)).day ?? 0
         if ahead == 0 { return "" }
-        if ahead == 1 { return "tomorrow" }
+        if ahead == 1 { return String(localized: "tomorrow") }
         return calendar.weekdaySymbols[calendar.component(.weekday, from: date) - 1]
     }
 }

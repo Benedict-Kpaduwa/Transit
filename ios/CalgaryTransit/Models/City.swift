@@ -6,7 +6,10 @@ import SwiftUI
 struct City: Decodable, Identifiable, Hashable {
     struct Line: Decodable, Hashable {
         let name: String     // "Red", as on a badge
-        let label: String    // "Red Line", as in a sentence
+        /// "Red Line", as in a sentence
+        var label: String { City.named(english) }
+        private let english: String
+        enum CodingKeys: String, CodingKey { case name, color, english = "label" }
         let color: String
 
         var tint: Color { Color(hex: color) ?? .busGrey }
@@ -20,14 +23,35 @@ struct City: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
     let region: String
+    /// Alberta and BC stopped changing their clocks in 2026. A phone that hasn't
+    /// been updated since still does, and would show every time an hour out.
+    struct FixedClock: Decodable, Hashable {
+        let since: String
+        let utcOffset: Int
+        enum CodingKeys: String, CodingKey { case since, utcOffset = "utc_offset" }
+    }
+
     let timezone: String
+    let fixedClock: FixedClock?
     let rail: String         // what people there call their trains
     let lines: [Line]
     private let center: [Double]   // lng, lat
     private let bounds: [Double]   // west, south, east, north
 
+    enum CodingKeys: String, CodingKey {
+        case id, name, region, timezone, rail, lines, center, bounds
+        case fixedClock = "fixed_clock"
+    }
+
     var coordinate: CLLocationCoordinate2D { .init(latitude: center[1], longitude: center[0]) }
-    var timeZone: TimeZone { TimeZone(identifier: timezone) ?? .current }
+    var timeZone: TimeZone { timeZone(at: .now) }
+
+    func timeZone(at date: Date) -> TimeZone {
+        if let fixedClock, let since = try? Date(fixedClock.since, strategy: .iso8601), date >= since {
+            return TimeZone(secondsFromGMT: fixedClock.utcOffset * 3600) ?? .current
+        }
+        return TimeZone(identifier: timezone) ?? .current
+    }
 
     var mapRegion: MKCoordinateRegion {
         .init(center: coordinate, span: .init(latitudeDelta: bounds[3] - bounds[1], longitudeDelta: bounds[2] - bounds[0]))
@@ -43,6 +67,24 @@ struct City: Decodable, Identifiable, Hashable {
             lines.first { $0.name.caseInsensitiveCompare(String(name)) == .orderedSame }
         }
     }
+
+    // MARK: Names in the rider's language
+
+    /// The language the app is in, for the server's part of the words.
+    static var language: String { Bundle.main.preferredLocalizations.first ?? "en" }
+
+    /// A line or what trains are called, which come in English with the data.
+    static func named(_ english: String) -> String { NSLocalizedString(english, comment: "") }
+
+    /// "Red Line train". French has "train de la ligne rouge", but "train West Coast Express".
+    static func train(on line: String?) -> String {
+        guard let line else { return String(localized: "\(named(current.rail)) train") }
+        guard line.hasPrefix("Ligne ") else { return String(localized: "\(line) train") }
+        return String(localized: "train on line", defaultValue: "\("l" + line.dropFirst()) train",
+                      comment: "The line starts in lower case")
+    }
+
+    static func bus(_ route: String?) -> String { String(localized: "Route \(route ?? "?") bus") }
 
     // MARK: The one on screen
 

@@ -24,9 +24,13 @@ import { cn } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 import { useSavedStore } from "@/stores/useSavedStore";
 import type { CommuteOption, CommuteRide, Direction } from "@/services/api";
+import { locale, t } from "@/lib/i18n";
 
 const QUIET = "text-zinc-600 dark:text-zinc-400";
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** Monday first. The names come from the browser, in whichever language. */
+const DAYS = Array.from({ length: 7 }, (_, i) =>
+  new Date(Date.UTC(2024, 0, i + 1, 12)).toLocaleDateString(locale, { weekday: "long", timeZone: "UTC" })
+);
 const LEADS = [5, 10, 15, 30];
 
 function Badges({ rides }: { rides: CommuteRide[] }) {
@@ -61,10 +65,10 @@ function Options({
   return (
     <fieldset className="min-w-0">
       <legend className="mb-1 text-xs font-medium">{title}</legend>
-      {loading && <Loading label="Working out your trip" />}
-      {failed && <p role="alert" className="py-1.5 text-xs text-red-700 dark:text-red-400">Couldn't work this out. Try again shortly.</p>}
+      {loading && <Loading label={t("Working out your trip")} />}
+      {failed && <p role="alert" className="py-1.5 text-xs text-red-700 dark:text-red-400">{t("Couldn't work this out. Try again shortly.")}</p>}
       {options?.length === 0 && (
-        <p className={cn("text-xs", QUIET)}>No useful bus or train. Walking may be quicker.</p>
+        <p className={cn("text-xs", QUIET)}>{t("No useful bus or train. Walking may be quicker.")}</p>
       )}
       {options?.map(({ way, journey }, i) => (
         <label
@@ -77,7 +81,7 @@ function Options({
           <input type="radio" checked={i === chosen} onChange={() => onChoose(i)} className="accent-blue-500" />
           <span className="min-w-0 flex-1">
             <Badges rides={journey.rides} />
-            <span className={cn("mt-0.5 block truncate", QUIET)}>from {journey.rides[0].from}</span>
+            <span className={cn("mt-0.5 block truncate", QUIET)}>{t("from {stop}", { stop: journey.rides[0].from })}</span>
           </span>
           <span className="shrink-0 text-right tabular-nums">
             {formatClock(journey.leave_at)}
@@ -123,7 +127,7 @@ function Setup({ onDone }: { onDone: () => void }) {
     <div
       {...panel}
       role="group"
-      aria-label="My commute settings"
+      aria-label={t("My commute settings")}
       className="space-y-3 p-2 outline-none"
     >
       {(["home", "work"] as const).map((slot) => {
@@ -145,10 +149,10 @@ function Setup({ onDone }: { onDone: () => void }) {
           >
             <Icon className="size-4 shrink-0 text-blue-500" />
             <span className="min-w-0 flex-1 break-words">
-              {place?.name ?? (slot === "home" ? "Where is home?" : "Where is work?")}
+              {place?.name ?? (slot === "home" ? t("Where is home?") : t("Where is work?"))}
             </span>
             <Pencil className={cn("size-3", QUIET)} />
-            <span className="sr-only">Change {slot}</span>
+            <span className="sr-only">{slot === "home" ? t("Change home") : t("Change work")}</span>
           </button>
         );
       })}
@@ -168,7 +172,7 @@ function Setup({ onDone }: { onDone: () => void }) {
         onDone();
       }}
     >
-      <div className="flex flex-wrap justify-between gap-1 narrow:justify-start" role="group" aria-label="Days">
+      <div className="flex flex-wrap justify-between gap-1 narrow:justify-start" role="group" aria-label={t("Days")}>
         {DAYS.map((name, day) => (
           <button
             key={name}
@@ -184,7 +188,7 @@ function Setup({ onDone }: { onDone: () => void }) {
               days.includes(day) ? "bg-blue-600 text-white" : "bg-zinc-500/15"
             )}
           >
-            {name[0]}
+            {name[0].toUpperCase()}
           </button>
         ))}
       </div>
@@ -192,8 +196,8 @@ function Setup({ onDone }: { onDone: () => void }) {
       <div className="grid grid-cols-2 gap-2 text-xs narrow:grid-cols-1">
         {(
           [
-            ["Be at work by", workBy, setWorkBy],
-            ["Leave work at", homeAt, setHomeAt],
+            [t("Be at work by"), workBy, setWorkBy],
+            [t("Leave work at"), homeAt, setHomeAt],
           ] as const
         ).map(([label, value, set]) => (
           <label key={label}>
@@ -215,7 +219,7 @@ function Setup({ onDone }: { onDone: () => void }) {
       {ready && (
         <>
           <Options
-            title="To work"
+            title={t("To work")}
             options={there.data}
             loading={there.isLoading}
             failed={there.isError}
@@ -223,7 +227,7 @@ function Setup({ onDone }: { onDone: () => void }) {
             onChoose={choose("work")}
           />
           <Options
-            title="Back home"
+            title={t("Back home")}
             options={back.data}
             loading={back.isLoading}
             failed={back.isError}
@@ -239,10 +243,10 @@ function Setup({ onDone }: { onDone: () => void }) {
           disabled={!ready || !(there.data?.length || back.data?.length) || there.isLoading || back.isLoading}
           className="flex-1 rounded-lg bg-blue-600 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-zinc-500/20 disabled:text-inherit"
         >
-          Save commute
+          {t("Save commute")}
         </button>
         <button type="button" onClick={onDone} className="rounded-lg px-3 text-sm hover:bg-zinc-500/15">
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
       {commute && (
@@ -254,7 +258,7 @@ function Setup({ onDone }: { onDone: () => void }) {
           }}
           className="py-1.5 text-xs text-red-700 dark:text-red-400"
         >
-          Remove my commute
+          {t("Remove my commute")}
         </button>
       )}
     </form>
@@ -265,9 +269,9 @@ function Setup({ onDone }: { onDone: () => void }) {
 /* ---- Notifications ---------------------------------------------------- */
 
 const PROBLEM: Record<Exclude<PushResult, "on">, string> = {
-  blocked: "Notifications are blocked. Allow them for this site in your browser's settings.",
-  unsupported: "This browser can't receive notifications.",
-  failed: "Couldn't turn notifications on. Try again in a moment.",
+  blocked: t("Notifications are blocked. Allow them for this site in your browser's settings."),
+  unsupported: t("This browser can't receive notifications."),
+  failed: t("Couldn't turn notifications on. Try again in a moment."),
 };
 
 function Notifications() {
@@ -284,13 +288,13 @@ function Notifications() {
         if (result !== "on") {
           setProblem(
             needsHomeScreen()
-              ? "On iPhone, first add this app to your Home Screen from the Share menu, then open it there."
+              ? t("On iPhone, first add this app to your Home Screen from the Share menu, then open it there.")
               : PROBLEM[result]
           );
         }
       }
     } catch {
-      setProblem("Couldn't turn them off. Check your connection and try again.");
+      setProblem(t("Couldn't turn them off. Check your connection and try again."));
     }
     setBusy(false);
   };
@@ -311,18 +315,18 @@ function Notifications() {
           ) : (
             <Icon className={cn("size-4 shrink-0", push.on ? "text-amber-600 dark:text-amber-400" : QUIET)} />
           )}
-          {push.on ? "Telling you when to leave" : "Tell me when to leave"}
+          {push.on ? t("Telling you when to leave") : t("Tell me when to leave")}
         </button>
         {push.on && (
           <select
-            aria-label="How long before"
+            aria-label={t("How long before")}
             value={push.leadMinutes}
             onChange={(e) => setPush({ leadMinutes: Number(e.target.value) })}
             className="rounded-md bg-zinc-500/15 px-1.5 py-1 dark:[color-scheme:dark]"
           >
             {LEADS.map((m) => (
               <option key={m} value={m}>
-                {m} min before
+                {t("{n} min before", { n: m })}
               </option>
             ))}
           </select>
@@ -335,8 +339,8 @@ function Notifications() {
       )}
       <p className={cn("pb-1 text-xs", QUIET)}>
         {push.on
-          ? "The server keeps your stops, times and watched routes for this, not your addresses. Turning it off deletes them."
-          : "Works with the app closed, and warns you of delays and cancellations."}
+          ? t("The server keeps your stops, times and watched routes for this, not your addresses. Turning it off deletes them.")
+          : t("Works with the app closed, and warns you of delays and cancellations.")}
       </p>
     </div>
   );
@@ -351,7 +355,7 @@ function dayOf(unix: number): string {
   if (day === today) return "";
   const noon = (d: string) => fromCityTime(`${d}T12:00`).getTime();
   const ahead = Math.round((noon(day) - noon(today)) / 86_400_000);
-  return ahead === 1 ? "tomorrow" : DAYS[(new Date(`${day}T12:00Z`).getUTCDay() + 6) % 7];
+  return ahead === 1 ? t("tomorrow") : DAYS[(new Date(`${day}T12:00Z`).getUTCDay() + 6) % 7];
 }
 
 /** When to leave for work or home, and on what. */
@@ -371,9 +375,9 @@ export default function CommuteCard() {
       >
         <Briefcase className="size-4 shrink-0 text-blue-500" />
         <span className="min-w-0 flex-1 text-sm font-medium">
-          Set up my commute
+          {t("Set up my commute")}
           <span className={cn("block text-xs font-normal", QUIET)}>
-            See when to leave for work and home, and get told in time
+            {t("See when to leave for work and home, and get told in time")}
           </span>
         </span>
         <ChevronRight className={cn("size-4", QUIET)} />
@@ -395,20 +399,20 @@ export default function CommuteCard() {
       <div className="flex items-start">
         <button type="button" onClick={open} className="min-w-0 flex-1 rounded-xl p-2 text-left hover:bg-zinc-500/10">
           <span className={cn("block text-xs", QUIET)}>
-            {direction === "home" ? "Home" : "To work"}
+            {direction === "home" ? t("Home") : t("To work")}
             {day && `, ${day}`}
           </span>
           {journey && first ? (
             <>
               <span className="block text-lg font-bold leading-tight">
-                {wait < 60 ? "Leave now" : `Leave by ${formatClock(journey.leave_at)}`}
+                {wait < 60 ? t("Leave now") : t("Leave by {time}", { time: formatClock(journey.leave_at) })}
               </span>
               <span className="mt-1.5 flex items-center gap-2 text-xs">
                 <Footprints className={cn("size-3.5 shrink-0", QUIET)} />
                 <Badges rides={journey.rides} />
               </span>
               <span className="mt-1 block text-xs">
-                {formatClock(first.departs)} from {first.from}
+                {t("{time} from {stop}", { time: formatClock(first.departs), stop: first.from })}
                 {first.realtime && (
                   <span
                     className={
@@ -423,19 +427,20 @@ export default function CommuteCard() {
                 )}
               </span>
               <span className={cn("block text-xs", journey.late ? "text-red-700 dark:text-red-400" : QUIET)}>
-                Arrive {formatClock(journey.arrive_at)}
-                {journey.late && ", later than you wanted"}
+                {journey.late
+                  ? t("Arrive {time}, later than you wanted", { time: formatClock(journey.arrive_at) })
+                  : t("Arrive {time}", { time: formatClock(journey.arrive_at) })}
               </span>
             </>
           ) : (
             <span className="block py-1 text-sm">
               {!plan
-                ? "No useful bus or train for these places"
+                ? t("No useful bus or train for these places")
                 : next.isError
-                  ? "Couldn't check your commute. Trying again."
+                  ? t("Couldn't check your commute. Trying again.")
                   : next.isLoading || next.data?.outdated
-                    ? "Checking…"
-                    : "Nothing is running for this trip"}
+                    ? t("Checking…")
+                    : t("Nothing is running for this trip")}
             </span>
           )}
         </button>
@@ -444,7 +449,7 @@ export default function CommuteCard() {
           data-opens="commute"
           onClick={() => setEditing(true)}
           className={cn("p-2.5", QUIET)}
-          aria-label="Change my commute"
+          aria-label={t("Change my commute")}
         >
           <Pencil className="size-3.5" />
         </button>
@@ -453,7 +458,7 @@ export default function CommuteCard() {
       {cancelled && (
         <p className="flex gap-1.5 px-2 text-xs text-red-700 dark:text-red-400">
           <AlertTriangle className="size-3.5 shrink-0" />
-          The {formatClock(cancelled.scheduled)} {cancelled.name} is cancelled
+          {t("The {time} {name} is cancelled", { time: formatClock(cancelled.scheduled), name: cancelled.name })}
         </p>
       )}
       {alerts?.map((a) => (

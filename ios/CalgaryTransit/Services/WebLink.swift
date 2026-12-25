@@ -19,6 +19,8 @@ enum WebLink {
         parts.append(("to", place(to)))
         switch mode {
         case .transit: break
+        case .parkRide: parts.append(("mode", "park-ride"))
+        case .bike: parts.append(("mode", "cycling"))
         case .walk: parts.append(("mode", "walking"))
         case .drive: parts.append(("mode", "driving"))
         }

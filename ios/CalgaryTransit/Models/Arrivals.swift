@@ -19,15 +19,15 @@ struct Arrival: Decodable, Identifiable, Hashable {
 
     var badgeColor: Color { Color(hex: color) ?? .busGrey }
 
-    var badgeText: String { (isCTrain ? line : nil) ?? routeShortName ?? "?" }
+    var badgeText: String { City.named((isCTrain ? line : nil) ?? routeShortName ?? "?") }
 
     var timeText: String { Arrival.format(minutes: minutesAway) }
 
     static func format(minutes: Int) -> String {
-        if minutes <= 0 { return "Now" }
-        if minutes < 60 { return "\(minutes) min" }
+        if minutes <= 0 { return String(localized: "Now") }
+        if minutes < 60 { return String(localized: "\(minutes) min") }
         let h = minutes / 60, m = minutes % 60
-        return m == 0 ? "\(h) hr" : "\(h) hr \(m) min"
+        return m == 0 ? String(localized: "\(h) hr") : String(localized: "\(h) hr \(m) min")
     }
 
     enum CodingKeys: String, CodingKey {
@@ -81,7 +81,7 @@ struct StopInfo: Decodable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         stopId = c.lossyString(.stopId) ?? ""
         stopCode = c.lossyString(.stopCode)
-        stopName = c.lossyString(.stopName) ?? "Stop"
+        stopName = c.lossyString(.stopName) ?? String(localized: "Stop")
         coordinates = try? c.decode(Coordinates.self, forKey: .coordinates)
         distanceMeters = c.lossyDouble(.distanceMeters)
     }
@@ -173,11 +173,10 @@ struct Vehicle: Decodable, Identifiable {
 
     var id: String { vehicleId }
     var tint: Color { Color(hex: color) ?? .busGrey }
-    var badgeText: String { (isTrain ? line : nil) ?? routeShortName ?? "?" }
+    var badgeText: String { City.named((isTrain ? line : nil) ?? routeShortName ?? "?") }
     /// "Red Line train", "Route 72 bus"
     var name: String {
-        guard isTrain else { return "Route \(routeShortName ?? "unknown") bus" }
-        return "\(City.current.lines(named: line).first?.label ?? City.current.rail) train"
+        isTrain ? City.train(on: City.current.lines(named: line).first?.label) : City.bus(routeShortName)
     }
     var mark: String { City.current.lines(named: line).first?.mark ?? "" }
     var coordinate: CLLocationCoordinate2D { .init(latitude: position.latitude, longitude: position.longitude) }

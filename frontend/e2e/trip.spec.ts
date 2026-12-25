@@ -73,3 +73,58 @@ test("a cancelled train offers another way", async ({ page, context, city }) => 
   await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("Work Tower");
   expect(before).toBeGreaterThan(0);
 });
+
+test("a line that is down can be left out, and let back in", async ({ page, city }) => {
+  const ride = city.trip.segments[1];
+  city.trip.disrupted = ["Red Line"];
+  ride.route_id = "201";
+  ride.alerts = [{ id: "9", title: "No trains", description: "Buses instead." }];
+  await openMap(page, link(`&from=${START.lat},${START.lng},Home`));
+  await expect(page.getByText("Disrupted: part of Red Line isn't running")).toBeVisible();
+  await page.getByRole("button", { name: /11 min.*Direct/ }).click();
+  await page.getByRole("button", { name: "Find a way without Red Line" }).click();
+  await expect(page.getByRole("button", { name: /15 min.*Direct/ })).toBeVisible();
+  await page.getByRole("button", { name: /Without Red Line/ }).click();
+  await expect(page.getByRole("button", { name: /11 min.*Direct/ })).toBeVisible();
+});
+
+test("a change says how often it works", async ({ page, city }) => {
+  city.trip.segments[1].connection = {
+    spare_seconds: 130, percent: 55, level: "risky",
+    next_departure: Math.floor(Date.now() / 1000) + 1500,
+  };
+  await openMap(page, link(`&from=${START.lat},${START.lng},Home`));
+  const option = page.getByRole("button", { name: /Risky change: works about 55% of the time/ });
+  await option.click();
+  await expect(page.getByText(/works about 55% of the time, with 2 min to spare/)).toBeVisible();
+  await expect(page.getByText(/If you miss it, the next one leaves at/)).toBeVisible();
+});
+
+test("drive or cycle to the train, or cycle all the way", async ({ page, city }) => {
+  await openMap(page, link(`&from=${START.lat},${START.lng},Home`));
+  await expect(page.getByRole("button", { name: /11 min.*Direct/ })).toBeVisible();
+  // Worked out only for whoever asks.
+  const asked = (access: string) => city.calls.some((u) => u.searchParams.get("access") === access);
+  expect(asked("car") || asked("bike")).toBe(false);
+
+  await page.getByRole("button", { name: /^Bike/ }).click();
+  await expect(page.getByRole("button", { name: /25 min.*By bike/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /17 min.*Direct/ })).toBeVisible();
+  // The tab gives the quicker of the two.
+  await expect(page.getByRole("button", { name: /^Bike\s*17 min/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Park & ride/ }).click();
+  await page.getByRole("button", { name: /17 min.*Direct/ }).click();
+  await expect(page.getByText("Drive to Alpha park and ride").first()).toBeVisible();
+  await expect(page.getByText(/Then 4 min to park.*Some of the parking here is free/)).toBeVisible();
+});
+
+test("the whole app in French, the server too", async ({ page, city }) => {
+  await openMap(page);
+  await page.getByLabel("Language / Langue").selectOption("fr");
+  await expect(page.locator("html")).toHaveAttribute("lang", /^fr/);
+  await page.getByRole("button", { name: /Planifier un trajet/ }).last().click();
+  await expect(page.getByRole("combobox", { name: "De", exact: true })).toBeVisible();
+  await expect.poll(() => city.calls.at(-1)?.searchParams.get("lang")).toBe("fr");
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Planifier un trajet/ }).last()).toBeVisible();
+});

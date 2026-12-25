@@ -19,8 +19,8 @@ struct LineBadge: View {
 
 /// A section heading dark enough to read; iOS's own grey isn't.
 struct SectionTitle: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
     var body: some View { Text(text).foregroundStyle(.quiet).accessibilityAddTraits(.isHeader) }
 }
 
@@ -113,11 +113,13 @@ struct ArrivalRow: View {
 
     private var spoken: String {
         let kind = arrival.isCTrain
-            ? "\(City.current.lines(named: arrival.line).first?.label ?? arrival.badgeText) train"
-            : "Route \(arrival.badgeText) bus"
-        var parts = [kind + (arrival.headsign.map { " to \($0)" } ?? ""),
-                     arrival.minutesAway <= 0 ? "now" : "in \(arrival.timeText)"]
-        if arrival.delayMinutes >= 1 { parts.append("delayed \(Int(arrival.delayMinutes.rounded())) minutes") }
+            ? City.train(on: City.current.lines(named: arrival.line).first?.label ?? arrival.badgeText)
+            : City.bus(arrival.badgeText)
+        var parts = [arrival.headsign.map { String(localized: "vehicle to", defaultValue: "\(kind) to \($0)") } ?? kind,
+                     arrival.minutesAway <= 0 ? String(localized: "now") : String(localized: "in \(arrival.timeText)")]
+        if arrival.delayMinutes >= 1 {
+            parts.append(String(localized: "delayed \(Int(arrival.delayMinutes.rounded())) minutes"))
+        }
         return parts.joined(separator: ", ")
     }
 }

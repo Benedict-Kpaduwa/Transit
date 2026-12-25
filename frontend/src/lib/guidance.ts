@@ -1,7 +1,8 @@
-import { CITY } from "@/lib/city";
+import { RAIL } from "@/lib/city";
 import type { Coords, LiveTrip, TripRoute, TripSegment } from "@/services/api";
 import { formatClock, formatDuration } from "@/lib/format";
 import { metersBetween } from "@/lib/track-path";
+import { t } from "@/lib/i18n";
 
 /**
  * Works out what a rider should do next. No clocks, network or React in here:
@@ -14,6 +15,8 @@ const SET_OFF_M = 50;
 const WALK_SPEED = 1.25; // metres a second
 /** Slack between reaching the stop and the bus leaving. */
 const BUFFER_S = 60;
+/** A car park is bigger than a bus stop. */
+const AT_PARKING_M = 200;
 /** A vehicle is gone this long after it was due out. */
 const GONE_S = 45;
 
@@ -62,8 +65,16 @@ const distanceTo = (location: Coords | null, stop: { coordinates: [number, numbe
   location ? metersBetween(location, toPoint(stop.coordinates)) : null;
 
 export function vehicleName(ride: TripSegment): string {
-  if (ride.vehicle_type === "CTrain") return `${ride.line ?? CITY.rail} train`;
-  return ride.line ? `${ride.line} bus` : `Route ${ride.route_short_name} bus`;
+  if (ride.vehicle_type === "CTrain") {
+    // French has "le train de la ligne rouge", but "le train West Coast Express".
+    if (ride.line?.startsWith("Ligne ")) {
+      return t("{line} train", { line: ride.line.replace("Ligne", "ligne") });
+    }
+    return t("{name} train", { name: ride.line ?? RAIL });
+  }
+  return ride.line
+    ? t("{name} bus", { name: ride.line })
+    : t("Route {route} bus", { route: ride.route_short_name ?? "" });
 }
 
 export interface RideTimes {
@@ -118,6 +129,20 @@ export function rideTimes(ride: TripSegment, live: LiveTrip | undefined, now: nu
   };
 }
 
+/** Getting somewhere under one's own steam, and parking there. */
+const travelTime = (segment: TripSegment) => segment.duration + (segment.parking_seconds ?? 0);
+
+/** How much of that is left, `left` metres away as the crow flies. */
+function timeLeft(segment: TripSegment, left: number): number {
+  // Streets aren't straight lines, hence the 1.3.
+  if (segment.type === "walk") return (left * 1.3) / WALK_SPEED;
+  const share = Math.min(1, (left * 1.3) / Math.max(1, segment.distance));
+  return share * segment.duration + (segment.parking_seconds ?? 0);
+}
+
+const closeTo = (segment: TripSegment, meters: number | null) =>
+  meters !== null && meters < (segment.type === "walk" ? AT_STOP_M : AT_PARKING_M);
+
 const timesFor = (ride: TripSegment, s: Situation) =>
   rideTimes(ride, ride.trip_id ? s.live[ride.trip_id] : undefined, s.now);
 
@@ -136,11 +161,11 @@ export function advance(progress: Progress, s: Situation): Progress {
         s.location && progress.startedFrom
           ? metersBetween(s.location, progress.startedFrom) > SET_OFF_M
           : false;
-      if (toEnd !== null && toEnd < AT_STOP_M) return { ...next, setOff: true };
+      if (closeTo(segment, toEnd)) return { ...next, setOff: true };
       if (moved || s.now >= leaveAt(progress, s)) return { ...progress, setOff: true };
       return progress;
     }
-    if (toEnd !== null) return toEnd < AT_STOP_M ? next : progress;
+    if (toEnd !== null) return closeTo(segment, toEnd) ? next : progress;
     // Without a location, go by the clock.
     const due = onward?.type === "transit" ? timesFor(onward, s).boardAt : segment.arrival_time;
     return s.now >= (due ?? 0) - (onward ? BUFFER_S : 0) ? next : progress;
@@ -162,15 +187,22 @@ export function advance(progress: Progress, s: Situation): Progress {
 
 /** When they have to leave the start point to catch the first ride. */
 export function leaveAt(progress: Progress, s: Situation): number {
-  const [first, second] = s.route.segments;
-  if (progress.leg > 0 || first.type === "transit") return 0;
-  if (second?.type !== "transit") return first.departure_time ?? 0;
-  return timesFor(second, s).boardAt - first.duration - BUFFER_S;
+  const { segments } = s.route;
+  if (progress.leg > 0 || segments[0].type === "transit") return 0;
+  const ride = segments.findIndex((x) => x.type === "transit");
+  if (ride < 0) return segments[0].departure_time ?? 0;
+  const before = segments.slice(0, ride).reduce((sum, x) => sum + travelTime(x), 0);
+  return timesFor(segments[ride], s).boardAt - before - BUFFER_S;
 }
 
 const minutes = (seconds: number) => Math.max(0, Math.floor(seconds / 60));
 const inMinutes = (seconds: number) =>
-  minutes(seconds) === 0 ? "now" : `in ${formatDuration(minutes(seconds) * 60)}`;
+  minutes(seconds) === 0 ? t("now") : t("in {time}", { time: formatDuration(minutes(seconds) * 60) });
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const cancelled = (ride: TripSegment) =>
+  t("The {vehicle} is cancelled", { vehicle: vehicleName(ride) });
+const hasLeft = (ride: TripSegment) => t("The {vehicle} has left", { vehicle: vehicleName(ride) });
 
 /** The next ride from `leg` on that can no longer be caught, if any. */
 function brokenConnection(progress: Progress, s: Situation): string | null {
@@ -183,10 +215,10 @@ function brokenConnection(progress: Progress, s: Situation): string | null {
     i++;
   } else if (current.type === "transit") {
     const times = timesFor(current, s);
-    if (times.cancelled) return `The ${vehicleName(current)} is cancelled`;
+    if (times.cancelled) return cancelled(current);
     // Give someone who has just stepped on time to move away from the stop.
     if (times.boarded && s.now > times.boardAt + 90) {
-      return `The ${vehicleName(current)} has left`;
+      return hasLeft(current);
     }
     ready = times.alightAt;
     i++;
@@ -195,19 +227,18 @@ function brokenConnection(progress: Progress, s: Situation): string | null {
     const segment = segments[i];
     if (segment.type !== "transit") {
       const left = i === progress.leg ? distanceTo(s.location, segment.to) : null;
-      // Streets aren't straight lines, hence the 1.3.
-      const walk = left === null ? segment.duration : (left * 1.3) / WALK_SPEED;
-      const waiting = i === progress.leg && !progress.setOff ? 0 : walk;
+      const travel = left === null ? travelTime(segment) : timeLeft(segment, left);
+      const waiting = i === progress.leg && !progress.setOff ? 0 : travel;
       // With no idea where they are, assume a walk in progress is on schedule.
       if (i !== progress.leg || left !== null) ready += waiting;
       continue;
     }
     const times = timesFor(segment, s);
-    if (times.cancelled) return `The ${vehicleName(segment)} is cancelled`;
+    if (times.cancelled) return cancelled(segment);
     if (times.boarded || ready > times.boardAt + GONE_S) {
       return i === progress.leg + 1 && times.boarded
-        ? `The ${vehicleName(segment)} has left`
-        : `You'll probably miss the ${vehicleName(segment)}`;
+        ? hasLeft(segment)
+        : t("You'll probably miss the {vehicle}", { vehicle: vehicleName(segment) });
     }
     ready = times.alightAt;
   }
@@ -219,12 +250,13 @@ function arrival(progress: Progress, s: Situation): number {
   const { segments, summary } = s.route;
   for (let i = segments.length - 1; i >= progress.leg; i--) {
     if (segments[i].type === "transit") {
-      const after = segments.slice(i + 1).reduce((sum, x) => sum + x.duration, 0);
+      const after = segments.slice(i + 1).reduce((sum, x) => sum + travelTime(x), 0);
       return timesFor(segments[i], s).alightAt + after;
     }
   }
-  const left = distanceTo(s.location, segments[segments.length - 1].to);
-  return left === null ? summary.arrive_at : s.now + (left * 1.3) / WALK_SPEED;
+  const last = segments[segments.length - 1];
+  const left = distanceTo(s.location, last.to);
+  return left === null ? summary.arrive_at : s.now + timeLeft(last, left);
 }
 
 export function describe(progress: Progress, s: Situation): Guidance {
@@ -233,7 +265,7 @@ export function describe(progress: Progress, s: Situation): Guidance {
   if (!segment) {
     return {
       phase: "arrived",
-      headline: "You've arrived",
+      headline: t("You've arrived"),
       detail: segments[segments.length - 1].to.name,
       urgency: "calm",
       leg: segments.length,
@@ -249,7 +281,7 @@ export function describe(progress: Progress, s: Situation): Guidance {
       ...base,
       phase: "problem",
       headline: problem,
-      detail: "Look for another way from where you are.",
+      detail: t("Look for another way from where you are."),
       urgency: "now",
       realtime: true,
       alertKey: `problem:${problem}`,
@@ -257,12 +289,17 @@ export function describe(progress: Progress, s: Situation): Guidance {
   }
 
   if (segment.type !== "transit") {
-    const ride = segments[progress.leg + 1];
-    const times = ride?.type === "transit" ? timesFor(ride, s) : null;
+    // The one they are on their way to, even if a walk from the car comes first.
+    const ride = segments.slice(progress.leg + 1).find((x) => x.type === "transit");
+    const times = ride ? timesFor(ride, s) : null;
     const leaves =
       ride && times
-        ? `${vehicleName(ride)} leaves ${inMinutes(times.boardAt - s.now)}, at ${formatClock(times.boardAt)}`
-        : `Arrive at ${formatClock(base.arriveAt)}`;
+        ? t("{vehicle} leaves {when}, at {time}", {
+            vehicle: capital(vehicleName(ride)),
+            when: inMinutes(times.boardAt - s.now),
+            time: formatClock(times.boardAt),
+          })
+        : t("Arrive at {time}", { time: formatClock(base.arriveAt) });
     const realtime = !!times?.realtime;
     if (!progress.setOff) {
       const wait = leaveAt(progress, s) - s.now;
@@ -271,7 +308,7 @@ export function describe(progress: Progress, s: Situation): Guidance {
         return {
           ...base,
           phase: "leave",
-          headline: `Leave in ${formatDuration(minutes(wait) * 60)}`,
+          headline: t("Leave in {time}", { time: formatDuration(minutes(wait) * 60) }),
           detail: leaves,
           urgency: soon ? "soon" : "calm",
           realtime,
@@ -281,7 +318,7 @@ export function describe(progress: Progress, s: Situation): Guidance {
       return {
         ...base,
         phase: "leave",
-        headline: "Leave now",
+        headline: t("Leave now"),
         detail: leaves,
         urgency: "now",
         realtime,
@@ -309,9 +346,11 @@ export function describe(progress: Progress, s: Situation): Guidance {
       phase: "wait",
       headline:
         minutes(away) === 0
-          ? `Your ${vehicleName(segment)} is arriving`
-          : `Your ${vehicleName(segment)} is ${minutes(away)} min away`,
-      detail: `Board at ${segment.from.name}${segment.headsign ? `, towards ${segment.headsign}` : ""}`,
+          ? t("Your {vehicle} is arriving", { vehicle: vehicleName(segment) })
+          : t("Your {vehicle} is {n} min away", { vehicle: vehicleName(segment), n: minutes(away) }),
+      detail: segment.headsign
+        ? t("Board at {stop}, towards {headsign}", { stop: segment.from.name, headsign: segment.headsign })
+        : t("Board at {stop}", { stop: segment.from.name }),
       urgency: close ? "now" : "calm",
       realtime: times.realtime,
       alertKey: close ? `board:${progress.leg}` : null,
@@ -324,8 +363,8 @@ export function describe(progress: Progress, s: Situation): Guidance {
     return {
       ...base,
       phase: "problem",
-      headline: "You may have passed your stop",
-      detail: `You were to get off at ${off}.`,
+      headline: t("You may have passed your stop"),
+      detail: t("You were to get off at {stop}.", { stop: off }),
       urgency: "now",
       realtime: times.realtime,
       alertKey: `overshot:${progress.leg}`,
@@ -337,15 +376,20 @@ export function describe(progress: Progress, s: Situation): Guidance {
     ...base,
     phase: "ride",
     headline: arriving
-      ? `Get off here: ${off}`
+      ? t("Get off here: {stop}", { stop: off })
       : last
-        ? "Get off at the next stop"
-        : `Stay on for ${times.stopsLeft} stops`,
+        ? t("Get off at the next stop")
+        : t("Stay on for {n} stops", { n: times.stopsLeft }),
     detail: arriving
-      ? `Arriving ${inMinutes(times.alightAt - s.now)}`
+      ? t("Arriving {when}", { when: inMinutes(times.alightAt - s.now) })
       : last
         ? `${off}, ${inMinutes(times.alightAt - s.now)}`
-        : `Get off at ${off}, ${formatClock(times.alightAt)}${times.nextStop ? `. Next: ${times.nextStop}` : ""}`,
+        : [
+            t("Get off at {stop}, {time}", { stop: off, time: formatClock(times.alightAt) }),
+            times.nextStop && t("Next: {stop}", { stop: times.nextStop }),
+          ]
+            .filter(Boolean)
+            .join(". "),
     urgency: last ? "now" : times.stopsLeft === 2 ? "soon" : "calm",
     realtime: times.realtime,
     alertKey: last ? `alight:${progress.leg}` : null,

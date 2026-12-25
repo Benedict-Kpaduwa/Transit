@@ -20,8 +20,10 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 import httpx
 from google.transit import gtfs_realtime_pb2 as pb
 
+from services import language
 from services.city import CITY, FeedAddress
 from services.gtfs_static import GtfsStore, Trip, get_store, service_window
+from services.language import tr
 
 log = logging.getLogger("transit.realtime")
 
@@ -287,6 +289,13 @@ def _plain_text(markup: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _translated(text: pb.TranslatedString) -> str:
+    """In the reader's language if the city wrote it in that, or else in English."""
+    versions = {t.language.lower()[:2]: t.text for t in reversed(text.translation)}
+    first = next((t.text for t in text.translation), "")
+    return versions.get(language.current()) or versions.get("en") or first
+
+
 def parse_alerts(feed: pb.FeedMessage, now: float, store: Optional[GtfsStore]) -> List[dict]:
     result = []
     for entity in feed.entity:
@@ -294,8 +303,7 @@ def parse_alerts(feed: pb.FeedMessage, now: float, store: Optional[GtfsStore]) -
         periods = [(p.start, p.end or float("inf")) for p in a.active_period]
         if periods and not any(s <= now <= e for s, e in periods):
             continue
-        body = _plain_text(next((t.text for t in a.description_text.translation), ""))
-        title = _plain_text(next((t.text for t in a.header_text.translation), ""))
+        body, title = (_plain_text(_translated(t)) for t in (a.description_text, a.header_text))
         if not (title or body):
             continue
         routes = []
@@ -304,16 +312,21 @@ def parse_alerts(feed: pb.FeedMessage, now: float, store: Optional[GtfsStore]) -
             name = info["route_short_name"] if info else informed.route_id
             if name and name not in routes:
                 routes.append(name)
-        effect = re.search(r'data-effect="([A-Z_]+)"', str(a.description_text))
-        effect = effect or re.search(r'data-effect=\\"([A-Z_]+)', str(a.description_text))
-        label = effect.group(1).replace("_", " ").capitalize() if effect else "Service notice"
+        # Calgary hides it in the markup.
+        hidden = re.search(r'data-effect=\\?"([A-Z_]+)', str(a.description_text))
+        effect = hidden.group(1) if hidden else pb.Alert.Effect.Name(a.effect)
+        if effect in ("UNKNOWN_EFFECT", "OTHER_EFFECT"):
+            effect = None
+        label = tr(effect.replace("_", " ").capitalize() if effect else "Service notice")
         result.append(
             {
                 "id": entity.id,
                 "title": title or label,
                 "description": body,
+                "effect": effect,
                 "routes": routes,
                 "stops": sorted({i.stop_id for i in a.informed_entity if i.stop_id}),
+                "starts_at": int(min(s for s, _ in periods)) or None if periods else None,
                 "ends_at": int(max(e for _, e in periods)) if periods and max(e for _, e in periods) < 4e9 else None,
             }
         )

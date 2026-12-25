@@ -9,11 +9,11 @@ from typing import Annotated, Literal, Optional
 
 import uvicorn
 from config import settings
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
-from services import client_errors, commute, network, push, reliability
+from services import client_errors, commute, language, network, push, reliability
 from services.arrivals_service import (
     get_nearby_stops_with_arrivals,
     get_station_arrivals,
@@ -25,6 +25,7 @@ from services.city import CITY, LOCAL_TZ
 from services.gtfs_static import GtfsStore, get_store, keep_current
 from services.live_trip import get_trip_status, timetable, timetable_stops
 from services.mapbox import geocode, get_directions
+from services.park_ride import Access
 from services.realtime import feed_ages, get_alerts, get_trip_updates, get_vehicle_positions
 from services.trip_service import plan_trip
 
@@ -51,6 +52,7 @@ app = FastAPI(
     version="5.0.0",
     description=f"Live vehicles, departures and trip planning for {CITY.agency}",
     lifespan=lifespan,
+    dependencies=[Depends(language.from_request)],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
@@ -254,10 +256,15 @@ async def trip_plan(
     leave_time: Optional[int] = Query(None, description="Unix time to leave at"),
     arrive_by: Optional[int] = Query(None, description="Unix time to arrive by"),
     accessibility: Literal["none", "strict", "prioritize_step_free"] = "none",
+    access: Access = Query("walk", description="How to get to the first stop"),
+    avoid: list[Annotated[str, Field(max_length=64)]] = Query(
+        [], max_length=10, description="Routes to go without"
+    ),
 ):
     """Transit options between two points, best first."""
     return await plan_trip(
-        (origin_lng, origin_lat), (dest_lng, dest_lat), leave_time, arrive_by, accessibility
+        (origin_lng, origin_lat), (dest_lng, dest_lat), leave_time, arrive_by, accessibility,
+        access, tuple(avoid),
     )
 
 
@@ -267,12 +274,12 @@ async def directions_simple(
     origin_lat: Lat,
     dest_lng: Lng,
     dest_lat: Lat,
-    mode: Literal["driving", "walking"] = "driving",
+    mode: Literal["driving", "walking", "cycling"] = "driving",
 ):
-    """Turn-by-turn directions for driving or walking the whole way."""
+    """Turn-by-turn directions for driving, walking or cycling the whole way."""
     route = await get_directions((origin_lng, origin_lat), (dest_lng, dest_lat), mode)
     if route is None:
-        return {"success": False, "error": "No route found"}
+        return {"success": False, "error": language.tr("No route found")}
     return {"success": True, "mode": mode, **route}
 
 

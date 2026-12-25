@@ -46,10 +46,23 @@ class Ride(NamedTuple):
 Journey = List[object]
 
 
+class Avoid(NamedTuple):
+    """What a trip has to do without."""
+
+    trips: frozenset = frozenset()  # cancelled
+    routes: frozenset = frozenset()  # route ids
+    # Route ids, and the stops (by index) between which they don't run.
+    sections: Tuple[Tuple[frozenset, np.ndarray], ...] = ()
+    stops: frozenset = frozenset()  # by index: closed, but passed through
+
+
+NOTHING = Avoid()
+
+
 class _Window(NamedTuple):
     dep: list
     arr: list
-    src: list
+    src: list  # -1 where the vehicle doesn't run, and nobody stays aboard
     dst: list
     key: list
     row: list
@@ -62,26 +75,51 @@ def _distances(store: GtfsStore, lat: float, lon: float) -> np.ndarray:
     return np.hypot((store.stop_lat - lat) * ky, (store.stop_lon - lon) * kx)
 
 
-def _walkable(store: GtfsStore, lat: float, lon: float, radius: float) -> Dict[int, float]:
+def walkable(store: GtfsStore, lat: float, lon: float, radius: float) -> Dict[int, float]:
     d = _distances(store, lat, lon)
     return {int(i): float(d[i]) for i in np.flatnonzero(d <= radius)}
 
 
 def _access(store: GtfsStore, lat: float, lon: float) -> Dict[int, float]:
-    near = _walkable(store, lat, lon, ACCESS_RADIUS_M)
-    return near or _walkable(store, lat, lon, ACCESS_RADIUS_M * 2.5)
+    near = walkable(store, lat, lon, ACCESS_RADIUS_M)
+    return near or walkable(store, lat, lon, ACCESS_RADIUS_M * 2.5)
 
 
 def _footpaths(store: GtfsStore, stop: int) -> Dict[int, float]:
     paths = store.cache.setdefault("footpaths", {})
     if stop not in paths:
-        paths[stop] = _walkable(
+        paths[stop] = walkable(
             store, store.stop_lat[stop], store.stop_lon[stop], TRANSFER_RADIUS_M
         )
     return paths[stop]
 
 
-def _window(store: GtfsStore, start: int, end: int) -> _Window:
+def _allowed(store: GtfsStore, rows: np.ndarray, avoid: Avoid) -> np.ndarray:
+    """Hops on trips that still run, at least in part."""
+    keep = np.ones(len(rows), bool)
+    if avoid.trips:
+        gone = [i for i, t in enumerate(store.trip_list) if t.trip_id in avoid.trips]
+        keep &= ~np.isin(store.st_trip[rows], gone)
+    if avoid.routes:
+        keep &= ~_on_routes(store, rows, avoid.routes)
+    return keep
+
+
+def _on_routes(store: GtfsStore, rows: np.ndarray, route_ids: frozenset) -> np.ndarray:
+    trips = [store.st_trip[t.start] for r in route_ids for t in store.trips_on_route(r)]
+    return np.isin(store.st_trip[rows], trips)
+
+
+def _shut(store: GtfsStore, rows: np.ndarray, avoid: Avoid) -> np.ndarray:
+    """Hops within a section that isn't running: everyone has to get off before it."""
+    shut = np.zeros(len(rows), bool)
+    for route_ids, stops in avoid.sections:
+        inside = np.isin(store.st_stop[rows], stops) & np.isin(store.st_stop[rows + 1], stops)
+        shut |= inside & _on_routes(store, rows, route_ids)
+    return shut
+
+
+def _window(store: GtfsStore, start: int, end: int, avoid: Avoid = NOTHING) -> _Window:
     """Every hop between consecutive stops departing in [start, end]."""
     if "trip_service" not in store.cache:
         ids = {s: i for i, s in enumerate({t.service_id for t in store.trip_list})}
@@ -106,6 +144,8 @@ def _window(store: GtfsStore, start: int, end: int) -> _Window:
         in_time = (store.st_dep >= start - base) & (store.st_dep <= end - base)
         rows = np.flatnonzero(in_time & store.cache["has_next"])
         rows = rows[np.isin(store.cache["trip_service"][store.st_trip[rows]], running)]
+        if avoid != NOTHING:
+            rows = rows[_allowed(store, rows, avoid)]
         parts.append((rows, np.full(len(rows), base, np.int64), store.st_trip[rows] * 3 + n))
     rows = np.concatenate([p[0] for p in parts])
     base = np.concatenate([p[1] for p in parts])
@@ -117,7 +157,7 @@ def _window(store: GtfsStore, start: int, end: int) -> _Window:
     return _Window(
         dep[order].tolist(),
         (store.st_arr[rows + 1] + base).tolist(),
-        store.st_stop[rows].tolist(),
+        np.where(_shut(store, rows, avoid), -1, store.st_stop[rows]).tolist(),
         store.st_stop[rows + 1].tolist(),
         key[order].tolist(),
         rows.tolist(),
@@ -131,6 +171,7 @@ def _scan(
     access: Dict[int, float],
     egress: Dict[int, float],
     depart: int,
+    closed: frozenset = frozenset(),
 ) -> List[Journey]:
     """Best journey for each number of rides that improves on fewer rides."""
     n = len(store.stop_ids)
@@ -139,6 +180,8 @@ def _scan(
     walked = [0.0] * n
     came_from: List[Dict[int, int]] = [{}]  # round -> stop -> stop alighted at
     for s, m in access.items():
+        if s in closed:
+            continue
         ready[s] = depart + int(m / WALK_SPEED)
         walked[s] = m
     rides: List[Dict[int, Tuple[int, int, int]]] = [{}]
@@ -152,13 +195,16 @@ def _scan(
             if dep >= target:
                 break
             key, src = w.key[i], w.src[i]
+            if src < 0:
+                boarded.pop(key, None)
+                continue
             on = boarded.get(key)
             if ready[src] <= dep and (on is None or walked[src] < walked[w.src[on]]):
                 boarded[key] = on = i
             if on is None:
                 continue
             arr, dst = w.arr[i], w.dst[i]
-            if arr < best[dst] and arr < target:
+            if arr < best[dst] and arr < target and dst not in closed:
                 best[dst] = arr
                 reached[dst] = (arr, on, i)
         rides.append(reached)
@@ -176,6 +222,8 @@ def _scan(
         ready, walked, origin = [INF] * n, [0.0] * n, {}
         for s, (arr, _, _) in reached.items():
             for t, m in _footpaths(store, s).items():
+                if t in closed:
+                    continue
                 when = arr + TRANSFER_SECONDS + int(m / WALK_SPEED)
                 if when < ready[t]:
                     ready[t], walked[t], origin[t] = when, m, s
@@ -219,6 +267,7 @@ def plan(
     depart: Optional[int] = None,
     arrive_by: Optional[int] = None,
     limit: int = 3,
+    avoid: Avoid = NOTHING,
 ) -> List[Journey]:
     """Journeys between two (lng, lat) points, soonest arrival first."""
     olat, olon, dlat, dlon = origin[1], origin[0], destination[1], destination[0]
@@ -229,17 +278,19 @@ def plan(
     journeys: List[Journey] = []
     if access and egress:
         if arrive_by:
-            journeys = _latest(store, access, egress, arrive_by)
+            journeys = _latest(store, access, egress, arrive_by, avoid)
         else:
             for hours in (3, 10):  # the long window reaches the first morning trips
-                w = _window(store, depart, depart + hours * 3600)
-                journeys = _scan(store, w, access, egress, depart)
+                w = _window(store, depart, depart + hours * 3600, avoid)
+                journeys = _scan(store, w, access, egress, depart, avoid.stops)
                 if journeys:
                     # Also offer the next one after the fastest option leaves.
                     fastest = min(journeys, key=lambda j: j[-1].end)
                     ride = next(leg for leg in fastest if isinstance(leg, Ride))
                     walk = fastest[0].end - fastest[0].start
-                    journeys += _scan(store, w, access, egress, ride.start - walk + 60)
+                    journeys += _scan(
+                        store, w, access, egress, ride.start - walk + 60, avoid.stops
+                    )
                     break
 
     walk_seconds = int(direct / WALK_SPEED)
@@ -261,16 +312,57 @@ def plan(
     return unique[:limit]
 
 
-def _latest(store: GtfsStore, access, egress, arrive_by: int) -> List[Journey]:
+def _latest(
+    store: GtfsStore, access, egress, arrive_by: int, avoid: Avoid = NOTHING,
+    window: Optional[_Window] = None,
+) -> List[Journey]:
     """Leave as late as possible and still arrive on time (bisection)."""
     earliest = arrive_by - 4 * 3600
-    w = _window(store, earliest, arrive_by)
+    w = window or _window(store, earliest, arrive_by, avoid)
     lo, hi, found = earliest, arrive_by, []
     while hi - lo > 60:
         mid = (lo + hi) // 2
-        on_time = [j for j in _scan(store, w, access, egress, mid) if j[-1].end <= arrive_by]
+        scan = _scan(store, w, access, egress, mid, avoid.stops)
+        on_time = [j for j in scan if j[-1].end <= arrive_by]
         if on_time:
             lo, found = mid, on_time
         else:
             hi = mid
     return found
+
+
+def plan_from(
+    store: GtfsStore,
+    starts: List[Dict[int, float]],
+    destination: Tuple[float, float],
+    depart: Optional[int] = None,
+    arrive_by: Optional[int] = None,
+    avoid: Avoid = NOTHING,
+) -> List[Optional[Journey]]:
+    """
+    The best journey from each of several places, given as the seconds it
+    takes to be standing at each stop there. For arriving by car or bicycle.
+    """
+    egress = _access(store, destination[1], destination[0])
+    if not egress or not starts:
+        return [None] * len(starts)
+    if arrive_by:
+        w = _window(store, arrive_by - 4 * 3600, arrive_by, avoid)
+    else:
+        w = _window(store, depart, depart + 3 * 3600, avoid)
+    best = []
+    for access in starts:
+        if arrive_by:
+            found = _latest(store, access, egress, arrive_by, avoid, w)
+            best.append(max(found, key=lambda j: j[0].start, default=None))
+        else:
+            found = _scan(store, w, access, egress, depart, avoid.stops)
+            # Each has one ride more than the last; a few minutes aren't worth a change.
+            best.append(
+                min(
+                    found,
+                    key=lambda j: j[-1].end + 300 * sum(isinstance(leg, Ride) for leg in j),
+                    default=None,
+                )
+            )
+    return best

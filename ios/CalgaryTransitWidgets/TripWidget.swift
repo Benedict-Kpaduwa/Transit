@@ -32,7 +32,7 @@ struct TripWidget: Widget {
                     Text(state.label).font(.headline)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.isStale ? "Open the app for the latest." : state.detail).font(.subheadline)
+                    Text(context.isStale ? String(localized: "Open the app for the latest.") : state.detail).font(.subheadline)
                 }
             } compactLeading: {
                 Image(systemName: state.icon).accessibilityLabel(state.label)
@@ -60,8 +60,8 @@ private struct LockScreen: View {
             }
             .font(.title3.bold())
             Text(state.detail).font(.subheadline).lineLimit(2)
-            Text(stale ? "May be out of date. Open the app for the latest."
-                 : [destination, state.arrive.map { "arrive \($0)" }].compactMap { $0 }.joined(separator: ", "))
+            Text(stale ? String(localized: "May be out of date. Open the app for the latest.")
+                 : [destination, state.arrive.map { String(localized: "arrive \($0)") }].compactMap { $0 }.joined(separator: ", "))
                 .font(.caption)
         }
         .foregroundStyle(.white)

@@ -8,12 +8,13 @@ import { CITY } from "@/lib/city";
 import { formatDelay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMapStore, type TrackedVehicle } from "@/stores/useMapStore";
+import { plural, t } from "@/lib/i18n";
 
 /** "3 Red, 4 Blue", or a total where there are more lines than fit. */
 function countTrains(trains: Vehicle[]): string {
-  if (CITY.lines.length > 2) return `${trains.length} ${trains.length === 1 ? "train" : "trains"}`;
+  if (CITY.lines.length > 2) return plural(trains.length, "{n} train", "{n} trains");
   return CITY.lines
-    .map(({ name }) => `${trains.filter((t) => t.line === name).length} ${name}`)
+    .map(({ name }) => `${trains.filter((v) => v.line === name).length} ${t(name)}`)
     .join(", ");
 }
 
@@ -34,16 +35,16 @@ export function LiveStatus({
   // Not the same as there being none about just now.
   const noBuses = showLiveBuses && sources?.buses === false;
   const failed = active.some((q) => q.isError);
-  const liveTrains = showLiveTrains && trains.data?.some((t) => t.realtime !== false);
+  const liveTrains = showLiveTrains && trains.data?.some((v) => v.realtime !== false);
   const liveBuses = showLiveBuses && !!buses.data?.length;
   const live = liveTrains || liveBuses;
   const parts = [
     showLiveTrains &&
       trains.data &&
-      countTrains(trains.data) + (liveBuses && !liveTrains ? " (timetable)" : ""),
+      countTrains(trains.data) + (liveBuses && !liveTrains ? ` (${t("timetable")})` : ""),
     showLiveBuses &&
       buses.data &&
-      (noBuses ? "" : `${buses.data.length} ${buses.data.length === 1 ? "bus" : "buses"}`),
+      (noBuses ? "" : plural(buses.data.length, "{n} bus", "{n} buses")),
   ].filter(Boolean);
 
   return (
@@ -54,7 +55,7 @@ export function LiveStatus({
     >
       {/* The counts change every few seconds: read out only what matters. */}
       <p role="status" className="sr-only">
-        {failed ? "Live data interrupted, retrying" : loading ? "Connecting to live data" : "Live data connected"}
+        {failed ? t("Live data interrupted, retrying") : loading ? t("Connecting to live data") : t("Live data connected")}
       </p>
       <div
         className={cn(
@@ -68,11 +69,11 @@ export function LiveStatus({
       >
         {failed ? (
           <>
-            <WifiOff className="size-3" /> Live data interrupted, retrying
+            <WifiOff className="size-3" /> {t("Live data interrupted, retrying")}
           </>
         ) : loading ? (
           <>
-            <Loader2 className="size-3 animate-spin" /> Connecting to live data
+            <Loader2 className="size-3 animate-spin" /> {t("Connecting to live data")}
           </>
         ) : (
           <>
@@ -80,9 +81,9 @@ export function LiveStatus({
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-green-400 opacity-75" />
               <span className="relative inline-flex size-2 rounded-full bg-green-500" />
             </span>
-            {parts.length > 0 && `${live ? "Live" : "Timetable"}: ${parts.join(" and ")}`}
+            {parts.length > 0 && t(live ? "Live: {what}" : "Timetable: {what}", { what: parts.join(t(" and ")) })}
             {parts.length > 0 && noBuses && " · "}
-            {noBuses && "No live buses here yet"}
+            {noBuses && t("No live buses here yet")}
           </>
         )}
       </div>
@@ -103,7 +104,7 @@ export function TrackingPanel({
   onRecenter: () => void;
   onStop: () => void;
 }) {
-  const noun = tracked.vehicleType === "Bus" ? "bus" : "train";
+  const bus = tracked.vehicleType === "Bus";
   return (
     <div className="absolute bottom-24 left-4 z-10 w-64 short:bottom-3 short:z-20 max-w-[calc(100vw-6rem)] rounded-2xl border border-zinc-700 bg-zinc-950/95 p-3.5 text-white shadow-xl">
       <div className="flex items-center gap-2">
@@ -114,17 +115,19 @@ export function TrackingPanel({
         <button
           onClick={onStop}
           className="-m-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-800"
-          aria-label="Stop following"
+          aria-label={t("Stop following")}
         >
           <X className="size-4" />
         </button>
       </div>
       <p role="status" className="mt-2 text-xs text-zinc-300">
         {!vehicle
-          ? `No live position for this ${noun} yet. It will appear here once it's on the road.`
+          ? bus
+            ? t("No live position for this bus yet. It will appear here once it's on the road.")
+            : t("No live position for this train yet. It will appear here once it's on its way.")
           : vehicle.nextStop
-            ? `Next: ${vehicle.nextStop}`
-            : `Following this ${noun} live`}
+            ? t("Next: {stop}", { stop: vehicle.nextStop })
+            : bus ? t("Following this bus live") : t("Following this train live")}
       </p>
       {vehicle?.delay !== undefined && (
         <p className="text-xs text-zinc-400">{formatDelay(vehicle.delay)}</p>
@@ -134,7 +137,7 @@ export function TrackingPanel({
           onClick={onRecenter}
           className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-800 py-2 text-xs font-semibold hover:bg-zinc-700"
         >
-          <Crosshair className="size-3.5" /> Re-centre
+          <Crosshair className="size-3.5" /> {t("Re-centre")}
         </button>
       )}
     </div>

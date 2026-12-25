@@ -11,12 +11,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useBusStops } from "@/hooks/queries";
-import { CITY, cityAt } from "@/lib/city";
+import { CITY, cityAt, RAIL } from "@/lib/city";
 import { formatDistance } from "@/lib/format";
 import { metersBetween } from "@/lib/track-path";
 import { cn, plain } from "@/lib/utils";
 import { useMapStore } from "@/stores/useMapStore";
 import type { LngLat, Station } from "@/types";
+import { plural, t } from "@/lib/i18n";
 
 /** More than this and it's quicker to type part of the name. */
 const MOST = 30;
@@ -61,7 +62,7 @@ function Rows({
         {title}
         {found.length > 0 && ` (${found.length})`}
       </h3>
-      {!found.length && <p className="px-2 py-2 text-sm">{query ? "No matches" : empty}</p>}
+      {!found.length && <p className="px-2 py-2 text-sm">{query ? t("No matches") : empty}</p>}
       <ul>
         {found.slice(0, MOST).map((row) => (
           <li key={row.key}>
@@ -86,7 +87,7 @@ function Rows({
       </ul>
       {found.length > MOST && (
         <p className="px-2 py-1 text-xs text-muted-foreground">
-          The nearest {MOST}. Type a name to find others.
+          {t("The nearest {n}. Type a name to find others.", { n: MOST })}
         </p>
       )}
     </section>
@@ -122,8 +123,11 @@ function Contents({
     () =>
       held.vehicles.map((v): Row => ({
         key: v.id,
-        name: `${v.vehicleType === "Bus" ? "Bus" : CITY.rail} ${v.label}`,
-        detail: [v.headsign && `to ${v.headsign}`, v.nextStop && `next stop ${v.nextStop}`]
+        name: `${v.vehicleType === "Bus" ? t("Bus") : RAIL} ${t(v.label)}`,
+        detail: [
+          v.headsign && t("to {place}", { place: v.headsign }),
+          v.nextStop && t("next stop {stop}", { stop: v.nextStop }),
+        ]
           .filter(Boolean)
           .join(", "),
         at: [v.lng, v.lat],
@@ -140,7 +144,7 @@ function Contents({
       stations.map((s): Row => ({
         key: s.name,
         name: s.name,
-        detail: s.lines.map((l) => l.label).join(" and "),
+        detail: s.lines.map((l) => t(l.label)).join(t(" and ")),
         at: s.coords,
         icon: <Train className="size-4 shrink-0" />,
         pick: () => setSelectedStation(s),
@@ -152,7 +156,10 @@ function Contents({
       (stops ?? []).map((s): Row => ({
         key: s.id,
         name: s.name,
-        detail: `Stop ${s.code}, ${s.routes.length === 1 ? "route" : "routes"} ${s.routes.join(", ")}`,
+        detail: plural(s.routes.length, "Stop {code}, route {routes}", "Stop {code}, routes {routes}", {
+          code: s.code,
+          routes: s.routes.join(", "),
+        }),
         at: s.coords,
         icon: <Bus className="size-4 shrink-0" />,
         pick: () => setSelectedStop(s),
@@ -166,16 +173,16 @@ function Contents({
         type="text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        aria-label="Find in this list"
-        placeholder="Route, station, stop or stop number"
+        aria-label={t("Find in this list")}
+        placeholder={t("Route, station, stop or stop number")}
         className="w-full shrink-0 rounded-lg border border-zinc-500 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
       <div className="-mx-2 min-h-0 flex-1 space-y-4 overflow-y-auto short:flex-none short:overflow-visible">
-        <div className="flex flex-wrap gap-2 px-2 pt-1" role="group" aria-label="Show live">
+        <div className="flex flex-wrap gap-2 px-2 pt-1" role="group" aria-label={t("Show live")}>
           {(
             [
-              ["showLiveTrains", "Trains", showLiveTrains],
-              ["showLiveBuses", "Buses", showLiveBuses],
+              ["showLiveTrains", t("Live trains"), showLiveTrains],
+              ["showLiveBuses", t("Live buses"), showLiveBuses],
             ] as const
           ).map(([layer, label, on]) => (
             <label key={layer} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -185,36 +192,36 @@ function Contents({
                 onChange={() => toggleLayer(layer)}
                 className="size-4 accent-blue-600"
               />
-              Live {label.toLowerCase()}
+              {label}
             </label>
           ))}
         </div>
         <Rows
-          title="Trains and buses"
+          title={t("Trains and buses")}
           rows={vehicleRows}
           from={from}
           query={query}
           empty={
             showLiveTrains || showLiveBuses
-              ? "None on the map just now"
-              : "Tick live trains or buses above to list them"
+              ? t("None on the map just now")
+              : t("Tick live trains or buses above to list them")
           }
           onPick={onPick}
         />
         <Rows
-          title={`${CITY.rail} stations`}
+          title={t("{rail} stations", { rail: RAIL })}
           rows={stationRows}
           from={from}
           query={query}
-          empty="None"
+          empty={t("None")}
           onPick={onPick}
         />
         <Rows
-          title="Bus stops"
+          title={t("Bus stops")}
           rows={stopRows}
           from={from}
           query={query}
-          empty={isError ? "Couldn't load the bus stops" : stops ? "None" : "Loading…"}
+          empty={isError ? t("Couldn't load the bus stops") : stops ? t("None") : t("Loading…")}
           onPick={onPick}
         />
       </div>
@@ -240,7 +247,7 @@ export default function MapList({ className, ...props }: Props) {
   const picked = useRef<Row | null>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className={cn(className)} aria-label="Map as a list" title="Map as a list">
+      <DialogTrigger className={cn(className)} aria-label={t("Map as a list")} title={t("Map as a list")}>
         <List className="size-5" />
       </DialogTrigger>
       <DialogContent
@@ -259,9 +266,9 @@ export default function MapList({ className, ...props }: Props) {
           row.pick();
         }}
       >
-        <DialogTitle ref={title} tabIndex={-1} className="text-lg font-semibold">On the map</DialogTitle>
+        <DialogTitle ref={title} tabIndex={-1} className="text-lg font-semibold">{t("On the map")}</DialogTitle>
         <DialogDescription className="text-sm text-muted-foreground">
-          Trains, buses, stations and stops, nearest first
+          {t("Trains, buses, stations and stops, nearest first")}
         </DialogDescription>
         <Contents
           {...props}

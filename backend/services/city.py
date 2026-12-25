@@ -44,6 +44,7 @@ class City:
     rail: str  # what people there call it: "CTrain", "Métro"
     lines: List[Line]
     feeds: dict
+    fixed_clock: Optional[dict] = None  # for devices; the server's time zones are current
     fare: str = ""  # adult fare, for trips planned without the Transit API
 
     def line_of(self, route_id: str, short: str, long: str) -> Optional[Line]:

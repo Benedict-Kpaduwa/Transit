@@ -2,6 +2,9 @@
 Trip planning: the Transit API when it is configured and answering, the
 published schedule otherwise. Both produce the same route shape, with real
 stop names and times, the ridden part of the route, and walking directions.
+
+The Transit API can't be told to avoid a line or to start with a drive, so
+those trips always come from the schedule.
 """
 
 import asyncio
@@ -9,21 +12,33 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import httpx
 import polyline
 from config import settings
-from services import schedule_planner
+from services import (
+    commute,
+    connections,
+    disruptions,
+    language,
+    park_ride,
+    schedule_planner,
+)
 from services.city import CITY, LOCAL_TZ
 from services.gtfs_static import GtfsStore, get_store, haversine_m, tidy_headsign, tidy_stop_name
+from services.language import capital, decimal, price, tr
 from services.mapbox import get_directions
-from services.realtime import get_alerts
+from services.realtime import get_alerts, get_trip_updates
 
 log = logging.getLogger("transit.trips")
 
 TRANSIT_API_PLAN_URL = "https://external.transitapp.com/v3/public/plan"
 PLAN_CACHE_SECONDS = 60
+# How far ahead to look for the departures after the one planned.
+LATER_SECONDS = 2 * 3600
+# Going around a disruption has to be worth it.
+MAX_DETOUR_SECONDS = 90 * 60
 _plan_cache: Dict[tuple, Tuple[float, dict]] = {}
 
 LngLat = Tuple[float, float]
@@ -44,13 +59,18 @@ def fmt_duration(seconds: float) -> str:
 
 def fmt_distance(meters: float) -> str:
     if meters >= 1000:
-        return f"{meters / 1000:.1f} km"
+        return f"{decimal(meters / 1000)} km"
     return f"{round(meters / 10) * 10 if meters >= 100 else round(meters)} m"
 
 
 def _fare_text(fare: Optional[dict]) -> str:
     value = ((fare or {}).get("low_price") or {}).get("value")
-    return f"${value:.2f}" if isinstance(value, (int, float)) else ""
+    return price(value) if isinstance(value, (int, float)) else ""
+
+
+def _usual_fare() -> str:
+    """The city's own, for trips the Transit API didn't price."""
+    return price(float(CITY.fare.lstrip("$"))) if CITY.fare else ""
 
 
 def _place(name: str, lon: float, lat: float, stop_id: Optional[str] = None) -> dict:
@@ -93,26 +113,31 @@ def _transit_segment(
     later: Optional[List[int]] = None, step_free: Optional[bool] = None,
 ) -> dict:
     if vehicle_type == "CTrain":
-        ours = any(line == x.label for x in CITY.lines)
-        what = f"the {line or CITY.rail}" if ours or not line else f"the {line} train"
-        if ours and re.search(r"\d$", line):
-            what = line  # "Line 1"
+        if not line:
+            instruction = tr("Take the {rail}", rail=tr(CITY.rail))
+        elif not any(line == x.label for x in CITY.lines):
+            instruction = tr("Take the {what} train", what=line)
+        elif re.search(r"\d$", line) and language.current() == "en":
+            instruction = f"Take {line}"  # nobody says "the Line 1"
+        else:
+            instruction = tr("Take the {what}", what=tr(line))
     elif short_name.upper().startswith("M") and line:
-        what = line  # "MAX Orange"
+        instruction = tr("Take {what}", what=line)  # "MAX Orange"
     else:
-        what = f"Route {short_name}"
-    towards = f" towards {headsign}" if headsign else ""
+        instruction = tr("Take Route {what}", what=short_name)
+    if headsign:
+        instruction = tr("{step} towards {headsign}", step=instruction, headsign=headsign)
     first, last = stops[0], stops[-1]
     if len(coordinates) < 2:
         coordinates = [s["coordinates"] for s in stops]
     return {
         "type": "transit",
-        "instruction": f"Take {what}{towards}",
+        "instruction": instruction,
         "vehicle_type": vehicle_type,
         "route_id": route_id,
         "route_short_name": short_name,
         "route_long_name": long_name,
-        "line": line,
+        "line": capital(tr(line)) if line else line,
         "headsign": headsign,
         "color": color,
         "trip_id": trip_id,
@@ -127,6 +152,7 @@ def _transit_segment(
         "realtime": realtime,
         "delay_seconds": delay,
         "later_departures": later or [],
+        "connection": None,  # filled in for rides that are changed to
         # None when nobody says; the published schedule never does.
         "step_free": step_free,
         "geometry": {"type": "LineString", "coordinates": coordinates},
@@ -143,7 +169,7 @@ async def _finish_walk(segment: dict) -> None:
     target = segment["to"]["name"]
     start, end = segment["from"], segment["to"]
     if start.get("stop_id") and end.get("stop_id") and segment["distance"] < 60:
-        segment["instruction"] = f"Change at {target}"
+        segment["instruction"] = tr("Change at {place}", place=target)
         return
     if segment["distance"] >= 30:
         route = await get_directions(tuple(start["coordinates"]), tuple(end["coordinates"]))
@@ -153,7 +179,9 @@ async def _finish_walk(segment: dict) -> None:
             segment["geometry"] = route["geometry"]
             segment["steps"] = route["steps"]
             segment["distance"] = route["distance"]
-    segment["instruction"] = f"Walk {fmt_distance(segment['distance'])} to {target}"
+    segment["instruction"] = tr(
+        "Walk {distance} to {place}", distance=fmt_distance(segment["distance"]), place=target
+    )
 
 
 def _mode_chips(segments: List[dict]) -> List[dict]:
@@ -163,6 +191,8 @@ def _mode_chips(segments: List[dict]) -> List[dict]:
         if s["type"] == "walk":
             if s["distance"] >= 60:
                 chips.append({"type": "walk", "minutes": minutes})
+        elif s["type"] != "transit":
+            chips.append({"type": s["type"], "minutes": minutes})
         else:
             train = s["vehicle_type"] == "CTrain"
             chips.append(
@@ -176,22 +206,34 @@ def _mode_chips(segments: List[dict]) -> List[dict]:
     return chips
 
 
-async def _finish_route(
-    route_id: str, segments: List[dict], fare: str, alerts: List[dict]
-) -> dict:
+class Option(NamedTuple):
+    segments: List[dict]
+    fare: str
+    avoids: List[str] = []  # lines it goes around because they aren't running
+    disrupted: List[str] = []  # lines it needs that aren't running
+
+
+async def _finish_route(route_id: str, option: Option, alerts: List[dict]) -> dict:
+    segments, fare = option.segments, option.fare
     await asyncio.gather(*(_finish_walk(s) for s in segments if s["type"] == "walk"))
     # Zero-length walks are the planner's bookkeeping, not something to do.
     segments = [
         s for s in segments
-        if s["type"] == "transit" or s["distance"] >= 20 or s["instruction"].startswith("Change")
+        if s["type"] != "walk" or s["distance"] >= 20
+        or (s["from"].get("stop_id") and s["to"].get("stop_id"))
     ] or segments
     rides = [s for s in segments if s["type"] == "transit"]
+    store = get_store()
+
+    def known_as(ride: dict) -> str:
+        """Trips say "Red" where alerts and the punctuality records say "201"."""
+        route = store.route(ride["route_id"]) if store else None
+        return route["route_short_name"] if route else ride["route_short_name"]
+
+    await asyncio.to_thread(connections.add_to, segments, known_as)
     for ride in rides:
         stop_ids = {ride["from"]["stop_id"], ride["to"]["stop_id"]}
-        # Trips say "Red" where alerts say "201".
-        store = get_store()
-        route = store.route(ride["route_id"]) if store else None
-        names = {ride["route_short_name"], route["route_short_name"] if route else None}
+        names = {ride["route_short_name"], known_as(ride)}
         ride["alerts"] = [
             {"id": a["id"], "title": a["title"], "description": a["description"]}
             for a in alerts
@@ -203,6 +245,8 @@ async def _finish_route(
     return {
         "id": route_id,
         "segments": segments,
+        "avoids": option.avoids,
+        "disrupted": option.disrupted,
         "mode_chips": _mode_chips(segments),
         "summary": {
             "total_duration": arrive - depart,
@@ -375,8 +419,8 @@ def transform_transit_result(
             after = next((r for r in rides[i + 1 :] if r), None)
             segments.append(
                 _walk_segment(
-                    dict(before["to"]) if before else _place("Your start point", *origin),
-                    dict(after["from"]) if after else _place("your destination", *destination),
+                    dict(before["to"]) if before else _place(tr("Your start point"), *origin),
+                    dict(after["from"]) if after else _place(tr("your destination"), *destination),
                     leg.get("distance") or 0,
                     leg["start_time"], leg["end_time"],
                     _decode(leg.get("polyline")),
@@ -399,13 +443,24 @@ def journey_segments(
         s = store.stops[stop_id]
         return _place(s["stop_name"], s["stop_lon"], s["stop_lat"], stop_id)
 
+    def later(leg: schedule_planner.Ride) -> List[int]:
+        """The same route's next departures between the same stops."""
+        on, off = (store.stop_ids[store.st_stop[row]] for row in (leg.row_on, leg.row_off))
+        ride = commute.Ride(from_stop=on, to_stop=off)
+        route = store.routes[leg.trip.route_id]["route_short_name"]
+        found = commute.vehicles_between(
+            store, {}, ride, leg.start + 60, leg.start + LATER_SECONDS, leg.start
+        )
+        times = {h.departs for h in found if store.routes[h.trip.route_id]["route_short_name"] == route}
+        return sorted(times)[:2]
+
     segments = []
     for leg in journey:
         if isinstance(leg, schedule_planner.Walk):
             segments.append(
                 _walk_segment(
-                    stop_place(leg.from_stop) if leg.from_stop else _place("Your start point", *origin),
-                    stop_place(leg.to_stop) if leg.to_stop else _place("your destination", *destination),
+                    stop_place(leg.from_stop) if leg.from_stop else _place(tr("Your start point"), *origin),
+                    stop_place(leg.to_stop) if leg.to_stop else _place(tr("your destination"), *destination),
                     leg.meters * 1.3, leg.start, leg.end,
                 )
             )
@@ -437,6 +492,7 @@ def journey_segments(
                 ),
                 realtime=False,
                 delay=0,
+                later=later(leg),
             )
         )
     return segments
@@ -447,29 +503,80 @@ def journey_segments(
 # ----------------------------------------------------------------------
 
 
+def _cancelled(updates: Dict[str, object], when: float, now: float) -> tuple:
+    """Trips that won't run. The feed only speaks for the present service day."""
+    return tuple(t for t, u in updates.items() if u.cancelled) if when - now < 12 * 3600 else ()
+
+
+def _around(
+    store: GtfsStore, options: List[Option], closed: List[disruptions.Closure], plan_without,
+) -> List[Option]:
+    """
+    If the best option needs a line that isn't running, put ways around it
+    first. The others stay: an alert can be misread, and riders may know better.
+    """
+    marked = []
+    for option in options:
+        rides = [s for s in option.segments if s["type"] == "transit"]
+        hit = [c for c in closed if any(disruptions.blocks(store, c, r) for r in rides)]
+        marked.append(option._replace(disrupted=disruptions.names(hit)))
+    if not marked or not marked[0].disrupted:
+        return marked
+    around = marked[0].disrupted
+    latest = marked[0].segments[-1]["arrival_time"] + MAX_DETOUR_SECONDS
+    seen = {_pattern(o.segments) for o in marked}
+    ways = [
+        Option(segments, _usual_fare())
+        for segments in plan_without() if _pattern(segments) not in seen
+    ]
+    ways = ways[:2] + [o for o in marked if not o.disrupted]
+    ways = [o._replace(avoids=around) for o in ways if o.segments[-1]["arrival_time"] <= latest]
+    ways.sort(key=lambda o: o.segments[-1]["arrival_time"])
+    return ways[:3] + [o for o in marked if o.disrupted]
+
+
+def _pattern(segments: List[dict]) -> tuple:
+    return tuple(
+        (s["route_short_name"], s["from"]["stop_id"], s["to"]["stop_id"], s["departure_time"])
+        for s in segments if s["type"] == "transit"
+    )
+
+
 async def plan_trip(
     origin: LngLat,
     destination: LngLat,
     leave_time: Optional[int] = None,
     arrive_by: Optional[int] = None,
     accessibility: str = "none",
+    access: park_ride.Access = "walk",
+    avoid: Tuple[str, ...] = (),
 ) -> dict:
-    """Plan a trip between two (lng, lat) points."""
+    """
+    Plan a trip between two (lng, lat) points. `access` is how the rider gets
+    to the first stop, and `avoid` names routes they'd rather not take.
+    """
     # Repeats within a minute (both layouts mounted, a double tap) are free.
     key = (
         *(round(v, 5) for v in (*origin, *destination)), leave_time, arrive_by, accessibility,
+        access, avoid, language.current(),
     )
     hit = _plan_cache.get(key)
     if hit and time.time() - hit[0] < PLAN_CACHE_SECONDS:
         return hit[1]
 
-    store = get_store()
-    raw, alerts = await asyncio.gather(
-        _fetch_transit_api(origin, destination, leave_time, arrive_by, accessibility),
+    def failure(text: str) -> dict:
+        return {"success": False, "error": text}
+
+    now, store = time.time(), get_store()
+    ask_api = access == "walk" and not avoid
+    raw, alerts, updates = await asyncio.gather(
+        _fetch_transit_api(origin, destination, leave_time, arrive_by, accessibility)
+        if ask_api else _nothing(),
         get_alerts(),
+        get_trip_updates(),
     )
     source = "transit_api"
-    options: List[Tuple[List[dict], str]] = []
+    options: List[Option] = []
     for result in (raw or {}).get("results") or []:
         try:
             segments = transform_transit_result(result, origin, destination, store)
@@ -477,30 +584,60 @@ async def plan_trip(
             log.exception("Unexpected Transit API itinerary")
             continue
         if segments:
-            options.append((segments, _fare_text(result.get("fare"))))
+            options.append(Option(segments, _fare_text(result.get("fare"))))
 
+    if store is None:
+        if not options:
+            return failure(tr("The transit schedule is still loading. Try again in a moment."))
+    else:
+        depart = None if arrive_by else leave_time or int(now)
+        when = arrive_by or depart
+        gone = _cancelled(updates, when, now)
+        closed = disruptions.closures(store, alerts, when, now)
+        unwanted = disruptions.unwanted(store, list(avoid))
+
+        def from_schedule(without: List[disruptions.Closure]) -> List[List[dict]]:
+            journeys = schedule_planner.plan(
+                store, origin, destination, depart, arrive_by,
+                avoid=disruptions.avoiding(store, without, gone),
+            )
+            return [journey_segments(store, j, origin, destination) for j in journeys]
+
+        if access != "walk":
+            source = "schedule"
+            found = await park_ride.plan(
+                store, access, origin, destination, depart, arrive_by,
+                disruptions.avoiding(store, closed + unwanted, gone),
+            )
+            if not found:
+                return failure(
+                    tr("No park and ride makes sense for this trip.") if access == "car"
+                    else tr("No station is close enough to cycle to for this trip.")
+                )
+            options = [
+                Option(
+                    way.first_segments(store, origin)
+                    + journey_segments(store, way.journey[1:], origin, destination),
+                    _usual_fare(),
+                )
+                for way in found
+            ]
+        else:
+            if not options:
+                source = "schedule"
+                found = await asyncio.to_thread(from_schedule, unwanted)
+                options = [Option(segments, _usual_fare()) for segments in found]
+            if closed:
+                options = await asyncio.to_thread(
+                    _around, store, options, closed, lambda: from_schedule(closed + unwanted)
+                )
     if not options:
-        source = "schedule"
-        if store is None:
-            return {
-                "success": False,
-                "error": "The transit schedule is still loading. Try again in a moment.",
-            }
-        journeys = await asyncio.to_thread(
-            schedule_planner.plan, store, origin, destination,
-            leave_time or int(time.time()), arrive_by,
-        )
-        options = [
-            (journey_segments(store, j, origin, destination), CITY.fare) for j in journeys
-        ]
-    if not options:
-        return {"success": False, "error": "No transit route found between these places."}
+        if avoid:
+            return failure(tr("No route found without {routes}.", routes=", ".join(avoid)))
+        return failure(tr("No transit route found between these places."))
 
     routes = await asyncio.gather(
-        *(
-            _finish_route(f"route-{i}", segments, fare, alerts or [])
-            for i, (segments, fare) in enumerate(options)
-        )
+        *(_finish_route(f"route-{i}", option, alerts or []) for i, option in enumerate(options))
     )
     plan = {
         "success": True,
@@ -518,3 +655,7 @@ async def plan_trip(
         del _plan_cache[old]
     _plan_cache[key] = (now, plan)
     return plan
+
+
+async def _nothing() -> None:
+    return None

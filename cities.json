@@ -1,7 +1,8 @@
 [
   {
     "id": "calgary", "name": "Calgary", "region": "Alberta", "agency": "Calgary Transit",
-    "timezone": "America/Edmonton", "center": [-114.0708, 51.0447], "bounds": [-114.35, 50.80, -113.80, 51.25],
+    "timezone": "America/Edmonton",
+    "fixed_clock": { "since": "2026-11-01T08:00:00Z", "utc_offset": -6 }, "center": [-114.0708, 51.0447], "bounds": [-114.35, 50.80, -113.80, 51.25],
     "rail": "CTrain", "fare": "$4.00",
     "lines": [
       { "name": "Red", "label": "Red Line", "route": "201", "color": "#DC143C" },
@@ -16,7 +17,8 @@
   },
   {
     "id": "edmonton", "name": "Edmonton", "region": "Alberta", "agency": "Edmonton Transit Service",
-    "timezone": "America/Edmonton", "center": [-113.4909, 53.5444], "bounds": [-114.10, 53.25, -112.85, 53.85],
+    "timezone": "America/Edmonton",
+    "fixed_clock": { "since": "2026-11-01T08:00:00Z", "utc_offset": -6 }, "center": [-113.4909, 53.5444], "bounds": [-114.10, 53.25, -112.85, 53.85],
     "rail": "LRT",
     "lines": [
       { "name": "Capital", "label": "Capital Line", "route": "Capital", "color": "#0076A8" },
@@ -32,7 +34,8 @@
   },
   {
     "id": "vancouver", "name": "Vancouver", "region": "British Columbia", "agency": "TransLink",
-    "timezone": "America/Vancouver", "center": [-123.1187, 49.2819], "bounds": [-123.50, 48.95, -122.20, 49.50],
+    "timezone": "America/Vancouver",
+    "fixed_clock": { "since": "2026-11-01T09:00:00Z", "utc_offset": -7 }, "center": [-123.1187, 49.2819], "bounds": [-123.50, 48.95, -122.20, 49.50],
     "rail": "SkyTrain",
     "lines": [
       { "name": "Expo", "label": "Expo Line", "route": "Expo Line", "color": "#0033A0" },

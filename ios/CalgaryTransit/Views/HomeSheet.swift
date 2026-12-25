@@ -91,11 +91,11 @@ struct NearbyList: View {
         var notes: [String] = []
         if model.showBuses {
             notes.append(model.live.buses
-                ? "\(model.buses.count) buses live across the city."
-                : "Live buses aren't available in \(model.city.name) yet.")
+                ? String(localized: "\(model.buses.count) buses live across the city.")
+                : String(localized: "Live buses aren't available in \(model.city.name) yet."))
         }
         if !model.ctrains.isEmpty, !model.ctrains.contains(where: \.realtime) {
-            notes.append("Trains are shown where the timetable puts them.")
+            notes.append(String(localized: "Trains are shown where the timetable puts them."))
         }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
@@ -170,7 +170,7 @@ struct NearbyList: View {
         }
         .sheet(item: $setting) { spot in
             NavigationStack {
-                PlacePicker(title: spot.rawValue, allowCurrentLocation: false) { place in
+                PlacePicker(title: spot.name, allowCurrentLocation: false) { place in
                     model.saved[spot] = place
                     setting = nil
                 }

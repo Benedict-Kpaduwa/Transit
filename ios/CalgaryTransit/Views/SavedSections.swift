@@ -21,7 +21,7 @@ struct SavedSections: View {
             Section {
                 ForEach(disruptions) { alert in
                     DisclosureGroup {
-                        Text(alert.description ?? "No details given.").font(.subheadline)
+                        Text(alert.description ?? String(localized: "No details given.")).font(.subheadline)
                     } label: {
                         Label("\(alert.routes.filter(model.saved.isWatching).joined(separator: ", ")): \(alert.title)",
                               systemImage: "exclamationmark.triangle.fill")
@@ -42,7 +42,7 @@ struct SavedSections: View {
                         HStack(spacing: 12) {
                             Image(systemName: spot.icon).foregroundStyle(.tint).frame(minWidth: 24).accessibilityHidden(true)
                             VStack(alignment: .leading) {
-                                Text(place == nil ? "Set \(spot.rawValue.lowercased())" : spot.rawValue)
+                                Text(place != nil ? spot.name : spot == .home ? String(localized: "Set home") : String(localized: "Set work"))
                                     .foregroundStyle(Color.primary)
                                 if let place { Text(place.name).font(.caption).foregroundStyle(.quiet) }
                             }
@@ -60,7 +60,7 @@ struct SavedSections: View {
                         } label: {
                             Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel("Options for \(spot.rawValue.lowercased())")
+                        .accessibilityLabel(spot == .home ? "Options for home" : "Options for work")
                     }
                 }
                 .swipeActions {

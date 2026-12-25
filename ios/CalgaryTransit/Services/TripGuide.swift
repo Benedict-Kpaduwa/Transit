@@ -41,7 +41,7 @@ final class TripGuide {
         guard let saved, saved.route.segments.indices.contains(saved.progress.leg),
               let place = saved.route.segments[saved.progress.leg].from, let c = place.coordinate
         else { return nil }
-        return PlaceRef(name: place.name ?? "Last stop", subtitle: "", coordinate: c)
+        return PlaceRef(name: place.name ?? String(localized: "Last stop"), subtitle: "", coordinate: c)
     }
 
     init(location: LocationManager) {
