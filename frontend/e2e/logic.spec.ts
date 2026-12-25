@@ -145,6 +145,8 @@ test("times are the city's, wherever the device is", () => {
 });
 
 test("a link says which city it is about", () => {
+  expect(cityOfLink("#commute=work")).toBe(null); // whichever they are in
+  expect(cityOfLink("#commute=work&city=toronto")).toBe("toronto");
   expect(cityOfLink("#station=Union+Station&city=toronto")).toBe("toronto");
   // From before there were others.
   expect(cityOfLink("#stop=1234")).toBe("calgary");

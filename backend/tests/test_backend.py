@@ -450,3 +450,13 @@ def test_client_errors_are_counted_and_cannot_forge_log_lines(caplog):
     assert r.status_code == 204 and client_errors.last_hour() == before + 1
     assert "boom | ERROR fake: line" in caplog.text
     assert asyncio.run(post({"message": "x" * 501})).status_code == 422
+
+
+def test_train_alerts_reach_trips_on_that_line(store, noon, monkeypatch):
+    monkeypatch.setattr(trip_service, "get_store", lambda: store)
+    journeys = schedule_planner.plan(store, ALPHA, GAMMA, depart=noon - 300)
+    segments = trip_service.journey_segments(store, journeys[0], ALPHA, GAMMA)
+    alert = {"id": "1", "title": "Delays", "description": "", "routes": ["201"], "stops": []}
+    route = asyncio.run(trip_service._finish_route("r", segments, "", [alert, {**alert, "routes": ["9"]}]))
+    (ride,) = [s for s in route["segments"] if s["type"] == "transit"]
+    assert ride["route_short_name"] == "Red" and len(ride["alerts"]) == 1

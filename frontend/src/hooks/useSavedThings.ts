@@ -41,6 +41,8 @@ export function useRouteAlerts() {
     if (fresh.length || seenAlerts.length > relevant.length) {
       markAlertsSeen(relevant.map((a) => a.id));
     }
+    // The server sends these itself, whether or not the app is open.
+    if (useSavedStore.getState().push.on) return;
     for (const alert of fresh) {
       const affected = alert.routes.filter((r) => watched.has(r)).join(", ");
       void notify(`Route ${affected}: ${alert.title}`, alert.description, alert.id);

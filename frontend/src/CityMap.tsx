@@ -10,6 +10,8 @@ import { CITY } from "@/lib/city";
 import { useStations, useTracks } from "@/hooks/queries";
 import { useInitialLocation } from "@/hooks/useUserLocation";
 import { useOpenLink } from "@/hooks/useSharedLink";
+import { useCommuteUpkeep } from "@/hooks/useCommute";
+import { usePushSync } from "@/hooks/usePushSync";
 import { useOfflineTimetables, useRouteAlerts } from "@/hooks/useSavedThings";
 import { useSavedStore } from "@/stores/useSavedStore";
 import { useMapStore } from "@/stores/useMapStore";
@@ -46,6 +48,8 @@ const CityMap = () => {
   useOpenLink();
   useOfflineTimetables();
   useRouteAlerts();
+  useCommuteUpkeep();
+  usePushSync();
 
   // Following a train or opening a station from the home screen shows the map.
   useEffect(() => {

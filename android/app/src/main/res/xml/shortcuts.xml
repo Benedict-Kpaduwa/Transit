@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="work" android:icon="@drawable/ic_shortcut_work" android:shortcutShortLabel="@string/to_work">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="@string/to_work_url"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:targetPackage="@string/package_name" />
+    </shortcut>
+    <shortcut android:shortcutId="home" android:icon="@drawable/ic_shortcut_home" android:shortcutShortLabel="@string/to_home">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="@string/to_home_url"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:targetPackage="@string/package_name" />
+    </shortcut>
+</shortcuts>

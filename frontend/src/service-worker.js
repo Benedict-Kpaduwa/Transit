@@ -47,11 +47,36 @@ self.addEventListener("fetch", (event) => {
   else event.respondWith(saved(request).then((found) => found ?? fetch(request)));
 });
 
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    // Browsers insist that every push shows something.
+  }
+  const { title = "Transit Live", body = "", tag, url } = message;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag,
+      // A new message under an old tag should still buzz.
+      renotify: !!tag,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge.png",
+      data: { url },
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const url = event.notification.data?.url;
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window" })
-      .then((open) => (open.length ? open[0].focus() : self.clients.openWindow("/")))
+    self.clients.matchAll({ type: "window" }).then(async ([open]) => {
+      if (!open) return self.clients.openWindow(url ?? "/");
+      await open.focus();
+      // The page goes there itself: navigating it from here could reload it.
+      if (url) open.postMessage({ open: url });
+    })
   );
 });

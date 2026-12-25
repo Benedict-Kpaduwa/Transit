@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useStations } from "@/hooks/queries";
 import { CITIES, CITY, cityOfLink } from "@/lib/city";
+import { commuteTrip } from "@/lib/commute";
 import { readHash, writeHash, type SharedView } from "@/lib/share-link";
 import { getStop } from "@/services/api";
 import { useMapStore } from "@/stores/useMapStore";
@@ -30,6 +31,9 @@ export function useOpenLink() {
         } catch {
           // Stops come and go with the schedule; the map is still useful.
         }
+      } else if (view?.kind === "commute") {
+        const trip = commuteTrip(view.direction);
+        if (trip) openTrip(trip);
       } else if (view) {
         openTrip(view);
       }

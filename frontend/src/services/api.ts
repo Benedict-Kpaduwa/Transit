@@ -246,6 +246,85 @@ export interface Punctuality {
 export const getReliability = async () =>
   (await get<{ routes: Punctuality[] }>("/reliability")).routes;
 
+/* ---- Commute and notifications -------------------------------------- */
+
+/** A usual way to go: stops and walks, never addresses. */
+export interface CommuteWay {
+  time: string;
+  rides: Array<{ from_stop: string; to_stop: string }>;
+  walks: number[];
+}
+
+export interface CommuteRide {
+  trip_id: string;
+  name: string;
+  route_short_name: string;
+  line: string | null;
+  vehicle_type: "CTrain" | "Bus";
+  color: string;
+  headsign: string;
+  from: string;
+  to: string;
+  departs: number;
+  arrives: number;
+  scheduled: number;
+  realtime: boolean;
+}
+
+export interface CommuteJourney {
+  leave_at: number;
+  arrive_at: number;
+  /** Too late for work, but the best there is. */
+  late: boolean;
+  rides: CommuteRide[];
+}
+
+export type Direction = "work" | "home";
+
+export interface NextCommute {
+  direction: Direction | null;
+  target: number;
+  /** A stop it uses is gone, so it has to be worked out again. */
+  outdated: boolean;
+  journey: CommuteJourney | null;
+  cancelled: CommuteRide | null;
+  alerts: ServiceAlert[];
+}
+
+export interface CommuteOption {
+  way: CommuteWay;
+  journey: CommuteJourney;
+}
+
+export const getCommuteOptions = async (question: {
+  direction: Direction;
+  origin: LngLat;
+  destination: LngLat;
+  days: number[];
+  time: string;
+}) => (await api.post<{ options: CommuteOption[] }>("/commute/options", question)).data.options;
+
+/** What the server keeps for a subscriber, and what it works the next trip out from. */
+export interface CommutePlan {
+  days: number[];
+  work: CommuteWay | null;
+  home: CommuteWay | null;
+}
+
+export const getNextCommute = async (plan: CommutePlan) =>
+  (await api.post<NextCommute>("/commute/next", plan)).data;
+
+export const getPushKey = async () => (await get<{ key: string }>("/push/key")).key;
+
+export const subscribeToPush = (wishes: {
+  subscription: PushSubscriptionJSON;
+  routes: string[];
+  commute: CommutePlan | null;
+  lead_minutes: number;
+}) => api.post("/push/subscribe", wishes);
+
+export const unsubscribeFromPush = (endpoint: string) => api.post("/push/unsubscribe", { endpoint });
+
 /* ---- Trip planning ------------------------------------------------- */
 
 export interface GeocodingResult {

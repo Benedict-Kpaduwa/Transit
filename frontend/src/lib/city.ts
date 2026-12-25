@@ -48,6 +48,8 @@ export const CITIES = running();
 /** The city a link is about, or null if the address holds no link. */
 export function cityOfLink(hash: string): string | null {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
+  // The reader's own things, wherever they are: the home screen's shortcuts.
+  if (["commute", "alerts"].some((key) => params.has(key))) return params.get("city");
   if (!["station", "stop", "to"].some((key) => params.has(key))) return null;
   return params.get("city") ?? FIRST;
 }

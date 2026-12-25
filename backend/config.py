@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     stm_api_key: Optional[str] = None  # Montréal
     octranspo_api_key: Optional[str] = None  # Ottawa
 
+    # Told to the browsers' push services, so they know who is sending. They
+    # require an address; put your own here if you run a copy.
+    site_url: str = "https://transit.benedictk.dev"
+
     # Where schedules and recorded history are kept. A mounted volume in production.
     data_dir: str = "data"
 

@@ -1,6 +1,6 @@
 /**
- * Notifications from an open tab, in front or in the background. Reaching a
- * closed browser would need a push server; the iOS app covers that case.
+ * Notifications from an open tab, in front or in the background. lib/push.ts
+ * covers a closed one.
  */
 
 export const canNotify = () => "Notification" in window;

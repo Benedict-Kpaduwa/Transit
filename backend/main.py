@@ -12,7 +12,8 @@ from config import settings
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from services import client_errors, network, reliability
+from pydantic import BaseModel, Field
+from services import client_errors, commute, network, push, reliability
 from services.arrivals_service import (
     get_nearby_stops_with_arrivals,
     get_station_arrivals,
@@ -24,7 +25,7 @@ from services.city import CITY, LOCAL_TZ
 from services.gtfs_static import GtfsStore, get_store, keep_current
 from services.live_trip import get_trip_status, timetable, timetable_stops
 from services.mapbox import geocode, get_directions
-from services.realtime import feed_ages, get_alerts, get_vehicle_positions
+from services.realtime import feed_ages, get_alerts, get_trip_updates, get_vehicle_positions
 from services.trip_service import plan_trip
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -38,6 +39,7 @@ async def lifespan(_: FastAPI):
     tasks = [
         asyncio.create_task(keep_current()),
         asyncio.create_task(reliability.keep_recording()),
+        asyncio.create_task(push.keep_sending()),
     ]
     yield
     for task in tasks:
@@ -281,6 +283,65 @@ async def geocode_endpoint(q: str = Query(..., min_length=1, max_length=200)):
         return {"query": q, "results": await geocode(get_store(), q)}
     except (ValueError, RuntimeError) as e:
         raise HTTPException(503, str(e)) from None
+
+
+# ---- Commute and notifications ----------------------------------------
+# POST, so that what they carry stays out of access logs.
+
+
+class CommuteQuestion(BaseModel):
+    direction: commute.Direction
+    origin: tuple[Lng, Lat]
+    destination: tuple[Lng, Lat]
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7)
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@app.post("/commute/options")
+def commute_options(q: CommuteQuestion):
+    """Ways to get to work by a time, or home after one, to pick a usual from."""
+    found = commute.options(
+        _store(), q.direction, q.origin, q.destination, q.days, q.time, time.time()
+    )
+    return {"options": found}
+
+
+@app.post("/commute/next")
+async def commute_next(plan: commute.Commute):
+    """When to leave for the next trip of a commute, and what to catch."""
+    store = _store()
+    updates, alerts = await asyncio.gather(get_trip_updates(), get_alerts())
+    return commute.status(store, updates, alerts, plan, time.time())
+
+
+@app.get("/push/key")
+def push_key():
+    """The key a browser needs to subscribe to notifications."""
+    key = push.public_key()
+    if key is None:
+        raise HTTPException(503, "Notifications are unavailable")
+    return {"key": key}
+
+
+@app.post("/push/subscribe", status_code=204)
+async def push_subscribe(wishes: push.Wishes):
+    """Start or change notifications. Sending the same again just renews them."""
+    push_key()
+    try:
+        await push.subscribe(wishes)
+    except OverflowError:
+        raise HTTPException(503, "Notifications are full up") from None
+
+
+class Unsubscribe(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+@app.post("/push/unsubscribe", status_code=204)
+async def push_unsubscribe(gone: Unsubscribe):
+    """Stop notifications and delete everything kept for them."""
+    push_key()
+    await push.unsubscribe(gone.endpoint)
 
 
 # ---- Network ----------------------------------------------------------

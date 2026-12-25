@@ -1,6 +1,6 @@
 # Transit Live
 
-Live trains and buses on a 3D map of Canadian cities, with departure boards and door-to-door trip planning. It began in Calgary. There is a web app, an iOS app, and one API behind both.
+Live trains and buses on a 3D map of Canadian cities, with departure boards and door-to-door trip planning. It began in Calgary. There is a web app, an Android app that wraps it, an iOS app, and one API behind them all.
 
 ## Cities
 
@@ -21,6 +21,8 @@ Departures and trip planning work in all of them. Where there is no live data, t
 - **Departures**: live predictions for any station or bus stop, and for the stops nearest you. Trips with no prediction are labelled "Scheduled".
 - **Trip planner**: transit, driving and walking routes, leaving now, leaving at, or arriving by a given time. Shows walking directions, transfers, stops along the way, later departures, fares and service alerts.
 - **Trip guidance**: start a trip and it tells you when to leave, how far off your bus is and when to get off, using the live trip and your location. If you miss a connection it plans again.
+- **My commute**: when to leave for work and for home, on which days, as things are running now. Web and Android.
+- **Notifications** with the app closed: when it's time to leave, if that bus is then late or cancelled, and when something happens on a route you watch. Web and Android; on an iPhone, only for the web app added to the Home Screen.
 - **Saved places**: home, work, favourite stops and routes to watch for disruptions. Kept on the device; there are no accounts.
 - **Links** that open a stop, station or trip. Your own location is never put in one.
 - **Offline**: the web app can be installed, and keeps the timetables of saved stops.
@@ -60,7 +62,7 @@ pnpm dev
 
 Leave `VITE_API_BASE_URL` at `/api`: the dev server passes `/api/<city>/` on to the right port. Only the cities you started will load.
 
-**iOS app**: see [ios/README.md](ios/README.md).
+**iOS app**: see [ios/README.md](ios/README.md). **Android app**: see [android/README.md](android/README.md).
 
 ## Configuration
 
@@ -73,7 +75,8 @@ Leave `VITE_API_BASE_URL` at `/api`: the dev server passes `/api/<city>/` on to 
 | `backend/.env` | `OCTRANSPO_API_KEY` | Live Ottawa data, from [OC Transpo](https://www.octranspo.com/en/plan-your-trip/travel-tools/developers/) (optional) |
 | `frontend/.env.local` | `VITE_MAPBOX_ACCESS_TOKEN` | Map tiles and map search. Visible in the browser, so restrict it by URL |
 | `frontend/.env.local` | `VITE_API_BASE_URL` | Where the API is |
-| `backend/.env` | `DATA_DIR` | Where punctuality history is kept (default `backend/data`) |
+| `backend/.env` | `DATA_DIR` | Where punctuality history and notification subscriptions are kept (default `backend/data`) |
+| `backend/.env` | `SITE_URL` | Your site's address, which browsers' push services require. Change it if you run a copy |
 
 ## Checks
 
@@ -99,6 +102,8 @@ backend/
   services/ctrain_interpolation.py where each train is between stops
   services/arrivals_service.py     departure boards
   services/live_trip.py            one trip stop by stop, and timetables
+  services/commute.py              the regular trip to work and back
+  services/push.py                 notifications: who wants what, and sending them
   services/reliability.py          punctuality history (SQLite)
   services/client_errors.py        crash reports from the web app
   services/trip_service.py         trip planning (Transit App API)
@@ -112,9 +117,11 @@ frontend/src/
   lib/city.ts                      the city on screen
   lib/guidance.ts                  what a rider should do next (also in Swift, for iOS)
   hooks/useTripPlanner.ts          trip planner state
-  service-worker.js                offline support
+  lib/push.ts                      turning notifications on and off
+  service-worker.js                offline support, and showing notifications
   components/trip/                 trip planner UI, desktop and mobile
 ios/                               SwiftUI app
+android/                           Android app: the website in a Trusted Web Activity
 deploy/                            production compose file and scripts
   start.py                         starts the chosen cities in the container
 ```
@@ -135,11 +142,20 @@ In production each city is under `/api/<city>/`, such as `/api/toronto/alerts`. 
 | `GET /timetable?stop_id=` or `?station=` | Scheduled departures for the next `days` (1 to 3) |
 | `GET /reliability?route=` | How often each route is on time |
 | `GET /shapes/{shape_id}` | The track of a trip, with distances |
+| `POST /commute/options` | Ways to make a commute, to choose from |
+| `POST /commute/next` | When to leave for the next trip of a commute |
+| `GET /push/key`, `POST /push/subscribe`, `/push/unsubscribe` | Notifications |
 | `POST /client-errors` | Records a browser crash |
 | `GET /directions/simple` | Walking or driving route |
 | `GET /geocode?q=` | Stations, stops, addresses and places |
 | `GET /lrt/stations`, `/lrt/stations/sorted`, `/lrt/tracks` | Train network (GeoJSON) |
 | `GET /stops`, `/stops/nearby`, `/routes/{route}/shape` | Bus stops and route shapes |
+
+## What the server knows about people
+
+There are no accounts. Home, work and saved places stay in the browser, and are sent only as part of a question, such as planning a trip, which isn't kept.
+
+Turning notifications on stores the browser's push address, the routes being watched and the commute's stops, walking times, days and times. It never stores an address, but the stops do suggest a neighbourhood. Turning them off deletes all of it, and so do 180 days without opening the app. The messages pass through the browser maker's push service, encrypted.
 
 ## Deployment
 

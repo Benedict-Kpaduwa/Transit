@@ -41,7 +41,9 @@ expect() { # path, content type
 expect / text/html
 expect /sw.js application/javascript
 expect /manifest.webmanifest application/manifest+json
+expect /.well-known/assetlinks.json application/json # lets the Android app run full screen
 expect /api/cities application/json
+expect /api/push/key application/json
 expect /api/health application/json # apps from before there were other cities
 # Answering isn't enough: an empty schedule answers perfectly well.
 for city in "${CITIES[@]}"; do

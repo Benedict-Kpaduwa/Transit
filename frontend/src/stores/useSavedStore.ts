@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { storageKey } from "@/lib/city";
-import type { Timetable } from "@/services/api";
+import type { CommuteWay, Timetable } from "@/services/api";
 import type { LngLat, Place } from "@/types";
 
 export interface SavedStop {
@@ -18,6 +18,19 @@ export interface SavedRoute {
   color: string;
 }
 
+/** The regular trip to work and back, on the city's clock. */
+export interface Commute {
+  /** 0 is Monday. */
+  days: number[];
+  workBy: string;
+  homeAt: string;
+  /** Null when walking is as quick. */
+  work: CommuteWay | null;
+  home: CommuteWay | null;
+  /** The addresses it was worked out for; see placesKey. */
+  places: string;
+}
+
 interface SavedStore {
   home: Place | null;
   work: Place | null;
@@ -27,17 +40,25 @@ interface SavedStore {
   /** Alerts already announced, so nobody hears about one twice. */
   seenAlerts: string[];
   stepFree: boolean;
+  commute: Commute | null;
+  /** Notifications that arrive with the app closed. */
+  push: { on: boolean; leadMinutes: number };
   setPlace: (slot: "home" | "work", place: Place | null) => void;
   toggleStop: (stop: SavedStop) => void;
   toggleRoute: (route: SavedRoute) => void;
   markAlertsSeen: (ids: string[]) => void;
   setStepFree: (stepFree: boolean) => void;
+  setCommute: (commute: Commute | null) => void;
+  setPush: (push: Partial<SavedStore["push"]>) => void;
 }
 
 const toggled = <T,>(list: T[], item: T, same: (a: T) => boolean) =>
   list.some(same) ? list.filter((x) => !same(x)) : [...list, item];
 
-/** The rider's own things. They live in this browser and go nowhere else. */
+/**
+ * The rider's own things. They live in this browser. With notifications on, the
+ * server also gets the watched routes and the commute's stops: see lib/push.ts.
+ */
 export const useSavedStore = create<SavedStore>()(
   persist(
     (set) => ({
@@ -47,6 +68,8 @@ export const useSavedStore = create<SavedStore>()(
       routes: [],
       seenAlerts: [],
       stepFree: false,
+      commute: null,
+      push: { on: false, leadMinutes: 10 },
       setPlace: (slot, place) => set({ [slot]: place }),
       toggleStop: (stop) =>
         set(({ stops }) => ({
@@ -58,6 +81,8 @@ export const useSavedStore = create<SavedStore>()(
         })),
       markAlertsSeen: (seenAlerts) => set({ seenAlerts }),
       setStepFree: (stepFree) => set({ stepFree }),
+      setCommute: (commute) => set({ commute }),
+      setPush: (change) => set(({ push }) => ({ push: { ...push, ...change } })),
     }),
     { name: storageKey("saved") }
   )

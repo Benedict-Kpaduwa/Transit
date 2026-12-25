@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { CityPicker } from "@/components/city-picker";
 import { CITY } from "@/lib/city";
 import MapSearch from "@/components/map/map-search";
+import CommuteCard from "@/components/commute-card";
 import SavedPanel from "@/components/saved-panel";
 import NearbyDepartures from "@/components/nearby-departures";
 
@@ -37,6 +38,15 @@ export function MobileDashboard() {
       </div>
 
       <div className="p-5 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <section>
+          <h2 className="mb-4 px-1 text-sm font-black uppercase tracking-widest text-zinc-500">
+            My commute
+          </h2>
+          <div className="overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900 p-2">
+            <CommuteCard />
+          </div>
+        </section>
+
         {/* Quick Actions Horizontal Scroller */}
         <section>
           <div className="flex items-center justify-between mb-4 px-1">

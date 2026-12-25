@@ -106,6 +106,25 @@ export const useLiveTrips = (trips: Array<{ id: string; near: number }>) =>
     combine: collectTrips,
   });
 
+export const useNextCommute = (plan: api.CommutePlan | null) =>
+  useQuery({
+    queryKey: ["commute", plan],
+    queryFn: () => api.getNextCommute(plan!),
+    enabled: !!plan,
+    ...BOARD,
+  });
+
+type CommuteQuestion = Parameters<typeof api.getCommuteOptions>[0];
+
+export const useCommuteOptions = (question: CommuteQuestion | null) =>
+  useQuery({
+    queryKey: ["commute-options", question],
+    queryFn: () => api.getCommuteOptions(question!),
+    enabled: !!question,
+    staleTime: HOUR,
+    retry: 1,
+  });
+
 export const useGeocode = (query: string, enabled: boolean) => {
   const text = query.trim();
   return useQuery({

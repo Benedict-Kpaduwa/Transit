@@ -188,10 +188,14 @@ async def _finish_route(
     rides = [s for s in segments if s["type"] == "transit"]
     for ride in rides:
         stop_ids = {ride["from"]["stop_id"], ride["to"]["stop_id"]}
+        # Trips say "Red" where alerts say "201".
+        store = get_store()
+        route = store.route(ride["route_id"]) if store else None
+        names = {ride["route_short_name"], route["route_short_name"] if route else None}
         ride["alerts"] = [
             {"id": a["id"], "title": a["title"], "description": a["description"]}
             for a in alerts
-            if ride["route_short_name"] in a["routes"]
+            if names & set(a["routes"])
             and (not a["stops"] or stop_ids & set(a["stops"]))
         ]
     walking = sum(s["distance"] for s in segments if s["type"] == "walk")
